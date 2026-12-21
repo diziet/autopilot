@@ -1,5 +1,8 @@
 # Writing style — clear English
 
+Devops maintains the [shared rules](https://github.com/diziet/devops/blob/main/docs/writing-style.md).
+Projects can add their own rules after the shared checklist.
+
 This guide governs English prose in a repository: documentation, code comments, doc comments,
 test names and failure messages, UI copy, pull-request descriptions, and agent instructions.
 
@@ -164,6 +167,14 @@ be true at that assertion.
 
 Humor and narrative make failures harder to search for.
 
+State the value a test expects, not that the result is “correct”: “a full-value voucher sets
+`order_total` to 0”, not “the voucher is applied correctly”. A count followed by its list reads as
+the total, as in “the invoice has 3 fields. They are …”. Give the true total, or drop the count and
+name the items. Write “at least” only when the code's count is unbounded or varies. Do not let one
+modifier follow two objects: “lower the fee and the discount below 5” does not say whether the fee
+must drop below 5. Do not stack a number and several nouns, as in “a 500-character order note
+summary”.
+
 ### Pull requests and commits
 
 Lead with the outcome. The body explains why the change was needed, the main implementation
@@ -203,6 +214,10 @@ Before committing prose, read the changed paragraph in context and ask:
 5. Are the exact condition, timing, quantity, and exception preserved?
 6. Are the project's established terms used?
 7. Would a reader understand it once, without translating a metaphor?
+8. Does every count, list, or `all` match the code?
+9. Did the rewrite add an order, a cause, or a subject the old text did not state?
 
 If a sentence is hard to simplify, check the underlying behavior. A complicated sentence often
 means the design or implementation is not settled.
+
+<!-- End of shared writing guide. -->
