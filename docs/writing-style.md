@@ -58,6 +58,9 @@ Use the noun the code or interface uses. Name the state, value, action, and time
 
 An exact identifier is usually the shortest unambiguous noun.
 
+When you compare two values, name both. When you describe a change, say what changes and by how
+much. Give the units if the reader could mistake one scale for another.
+
 ### 3. Use literal language
 
 Do not use metaphor, imagery, or personification to carry technical meaning. Code does not
@@ -80,6 +83,10 @@ another says “bank” for the same transition, pick the literal established te
 
 Put one main claim in each sentence. Split independent changes, causes, and exceptions. Prefer a short
 paragraph to a sentence with nested clauses.
+
+**Don’t hang a list of facts off a noun.** A short label such as “Height in metres” is fine.
+If you need to explain a change, condition or exception, write a sentence with a subject and a
+main verb. Read it without the qualifications. What does it say?
 
 Use a list when the reader must compare or verify separate facts. Do not use one to make a
 simple sentence look substantial.
@@ -121,12 +128,26 @@ unclear, read the code or ask. Do not fill a gap with a plausible story.
 A comment explains a reason, invariant, boundary, ordering requirement, or surprising
 consequence. It does not translate the code line by line.
 
+Read the comment beside the declaration. Cut anything the name and type already tell you.
+For `Option<T>`, explain when the value is absent if that matters to the caller. “`None` if it
+has none” tells the caller nothing.
+
 - Prefer: “Clear `pending_jobs` after dispatch so a restarted worker cannot run the same job
   twice.”
 - Avoid: “The dispatcher consumes what it was holding so nothing leaks into the next cycle.”
 
 Delete a comment that adds nothing beyond the code. Update a comment in the same change that
 alters its invariant.
+
+**Avoid**
+
+> The band's flat grounds in the scene's world units, BESIDE_GROUND_DROP lower, or None when it
+> has none.
+
+**Prefer**
+
+> `join_band` stores the mesh in world coordinates. It lowers the mesh by `BESIDE_GROUND_DROP`
+> D2R units so the town’s ground stays visible where the two overlap.
 
 ### Engineering documentation
 
