@@ -25,6 +25,17 @@ After installation, `autopilot-init`, `autopilot-doctor`, `autopilot-start` and 
 
 Override the install prefix with `PREFIX=/usr/local make install`.
 
+### Make commands
+
+Run `make help` from the root of the Autopilot repository to list the targets in the
+[Makefile](Makefile) and see what each one does.
+To merge a pull request, run `make merge pr=N` from its clean worktree.
+See the [shared Make guide](https://github.com/diziet/devops/blob/main/docs/make.md) for locks and merge recovery.
+
+`make install` installs Autopilot. For development, `make install-dev` installs missing tools
+with Homebrew and enables the repository's Git hooks. Run `make doctor` to check the tools
+and hooks. See [Testing](#testing) for the lint and test commands.
+
 ## Quick Start
 
 ```bash
