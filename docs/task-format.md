@@ -1,12 +1,12 @@
 # Task File Format
 
-How to write task files for Autopilot. Each task becomes one PR. The pipeline reads the next task, spawns a coder agent, runs the tests, reviews the code, and merges the PR.
+Each task in an Autopilot task file becomes one PR. The pipeline reads the next task, starts a coder agent, runs the tests, reviews the code, and merges the PR.
 
 ## File Detection
 
 Autopilot looks for the task file in this order:
 
-1. **`AUTOPILOT_TASKS_FILE`** — if set in config, Autopilot uses that path, relative to the project root
+1. **`AUTOPILOT_TASKS_FILE`** — If you set this variable in the configuration, Autopilot resolves the path relative to the project root.
 2. **`tasks.md`** — in the project root
 3. **`*implementation*guide*.md`** — a glob that matches files such as `Implementation-Guide.md` or `implementation_guide_v2.md`
 
@@ -19,7 +19,7 @@ WARNING: Multiple task files found: Implementation-Guide.md, implementation_guid
 Using: Implementation-Guide.md. Set AUTOPILOT_TASKS_FILE to be explicit.
 ```
 
-The warning goes to stderr, because it appears before pipeline initialization, when logging is not yet available. To remove the ambiguity, set `AUTOPILOT_TASKS_FILE`:
+Autopilot writes the warning to stderr because logging is unavailable before the pipeline initializes. To specify which file to use, set `AUTOPILOT_TASKS_FILE`:
 
 ```bash
 # In autopilot.conf
@@ -32,11 +32,11 @@ AUTOPILOT_TASKS_FILE="docs/implementation-plan.md"
 
 ## Supported Formats
 
-Autopilot recognizes two heading styles. Use one style for the whole file; do not mix them.
+Autopilot recognizes two heading styles. Use one style throughout the file.
 
 ### Format 1: `## Task N` (Recommended)
 
-A level-2 heading: `Task`, a number, and optionally a colon and a title.
+Use a level-2 heading with `Task` followed by a number. You can add a colon and a title after the number.
 
 ```markdown
 # Project Tasks
@@ -67,7 +67,7 @@ Acceptance criteria:
 
 ### Format 2: `### PR N`
 
-A level-3 heading: `PR` and a number. This format suits a task list that is a subsection of a larger document.
+Use a level-3 heading with `PR` followed by a number. This format suits a task list that is a subsection of a larger document.
 
 ```markdown
 ### PR 1: Initial scaffold
@@ -96,7 +96,7 @@ If neither pattern matches, the format is unknown and parsing returns an error.
 
 ## Task Structure
 
-A task section is every line from its heading up to the next heading of the same type, or to the end of the file.
+A task section starts at its heading and ends just before the next heading of the same type. If no such heading follows, the section extends to the end of the file.
 
 ```markdown
 ## Task 4: Add error handling
@@ -111,22 +111,22 @@ Review the implementation from Task 3 and add:
 ## Task 5: ...               ← next heading: marks end of Task 4
 ```
 
-The full section (heading + body) is passed to the coder agent as its implementation prompt.
+Autopilot passes the full section (heading and body) to the coder agent as its implementation prompt.
 
 ### Task Numbering
 
 - Numbers must be unique within the file.
-- A number matches only as a whole number: looking for Task 1 does not match Task 10.
+- Autopilot matches the entire task number. A search for Task 1 does not match Task 10.
 - Autopilot processes tasks in number order (1, 2, 3, ...).
 - Gaps in numbering are allowed (1, 2, 5 — tasks 3 and 4 are skipped).
 
 ### PR Title Extraction
 
-Autopilot takes the PR title from the first of these sources that gives one:
+Autopilot uses the first available PR title from these sources, in order:
 
-1. **Task heading** — the title in the task heading. For example, `## Task 3: Add CLI entry point` becomes `Task 3: Add CLI entry point`. In the `### PR N` format, the prefix becomes `Task N`.
-2. **TITLE: prefix** — searches the coder's output for a line starting with `TITLE:`.
-3. **Oldest commit** — the message of the oldest commit on the task branch that is not on the target branch.
+1. **Task heading** — Autopilot uses the heading text as the title. For example, `## Task 3: Add CLI entry point` becomes `Task 3: Add CLI entry point`. In the `### PR N` format, Autopilot changes the prefix to `Task N`.
+2. **TITLE: prefix** — Autopilot searches the coder's output for a line starting with `TITLE:`.
+3. **Oldest commit** — Autopilot uses the message of the oldest commit on the task branch that is absent from the target branch.
 4. **Generic fallback** — `Task N`, when no source above gives a title.
 
 ---
@@ -155,13 +155,13 @@ and typed config dataclass. Tests cover all precedence levels.
 Build the main feature...
 ```
 
-`AUTOPILOT_MAX_SUMMARY_LINES` (default: 50 lines) and `AUTOPILOT_MAX_SUMMARY_ENTRY_LINES` (default: 20 lines per entry) limit how much summary text the pipeline includes.
+`AUTOPILOT_MAX_SUMMARY_LINES` limits the total number of summary lines the pipeline includes (default: 50 lines). `AUTOPILOT_MAX_SUMMARY_ENTRY_LINES` limits each entry (default: 20 lines per entry).
 
 ---
 
 ## Context Files
 
-Context files are reference documents that the coder should read before it implements each task. They are set in `AUTOPILOT_CONTEXT_FILES`, not in the task file.
+The coder agent should read the context files before implementing each task. List these reference documents in `AUTOPILOT_CONTEXT_FILES`. Do not list them in the task file.
 
 ### Configuration
 
@@ -188,7 +188,7 @@ AUTOPILOT_CONTEXT_FILES="docs/spec.md:/shared/team-standards.md:ARCHITECTURE.md"
 
 ### How Context Is Used
 
-When the coder agent starts, the contents of all context files are joined, separated by `---`, and included with the task description. Typical context files contain:
+When the coder agent starts, Autopilot joins the contents of all context files with `---` between files and includes the result with the task description. Typical context files contain:
 
 - **Project specifications** — what the code should do
 - **API references** — endpoints, schemas, contracts
@@ -212,7 +212,7 @@ Use `CLAUDE.md` for rules the agent should always follow. Use context files for 
 
 ### One Task = One PR
 
-Each task should produce one mergeable PR on its own. Do not write a task that depends on uncommitted work from another task.
+Each task should produce one PR that can be merged independently. Do not write a task that depends on uncommitted work from another task.
 
 **Good:**
 ```markdown
@@ -260,7 +260,7 @@ Acceptance criteria:
 
 ### Keep Tasks Completable in One Session
 
-The default coder timeout is 45 minutes (`AUTOPILOT_TIMEOUT_CODER=2700`). Scope each task to finish within that time. Split a task that is too large:
+The default coder timeout is 45 minutes (`AUTOPILOT_TIMEOUT_CODER=2700`). Write tasks the coder can finish within that time. Split larger tasks:
 
 **Too large:**
 ```markdown

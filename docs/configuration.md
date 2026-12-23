@@ -11,7 +11,7 @@ Autopilot reads configuration from two files in the project directory:
 | `autopilot.conf` | Project-level config (commit to repo) |
 | `.autopilot/config.conf` | Local overrides (gitignored) |
 
-Both files use plain `KEY=VALUE` syntax. Only lines matching `AUTOPILOT_[A-Z_]+=` are accepted. Comments start with `#`. Blank lines are ignored.
+Both files use plain `KEY=VALUE` syntax. Autopilot accepts only lines that match `AUTOPILOT_[A-Z_]+=`. Comments start with `#`. Autopilot ignores blank lines.
 
 ```bash
 # Example autopilot.conf
@@ -22,11 +22,11 @@ AUTOPILOT_REVIEWERS="general,security"
 
 ### Security
 
-Config files are **parsed line-by-line, never sourced**, so a config file in a cloned repository cannot run arbitrary code. Unknown variable names are ignored without a warning.
+Autopilot **parses config files line by line and never sources them**, so a config file in a cloned repository cannot run arbitrary code. Autopilot ignores unknown variable names without a warning.
 
 ### Precedence
 
-When the same variable is set in multiple places, the highest-priority source wins:
+When multiple sources set the same variable, Autopilot uses the value from the highest-priority source.
 
 ```
 environment variable  >  .autopilot/config.conf  >  autopilot.conf  >  built-in default
@@ -44,7 +44,7 @@ AUTOPILOT_TIMEOUT_CODER=1800 autopilot-dispatch /path/to/project
 - Double-quoted: `AUTOPILOT_CLAUDE_FLAGS="--dangerously-skip-permissions"`
 - Single-quoted: `AUTOPILOT_CLAUDE_CMD='claude'`
 
-Surrounding quotes (single or double) are stripped. Special characters inside the quotes are kept unchanged.
+Autopilot removes surrounding single or double quotes and preserves special characters inside them.
 
 ---
 
@@ -122,12 +122,12 @@ Surrounding quotes (single or double) are stripped. Special characters inside th
 
 **Two test timeouts cover different scopes:**
 
-- **`AUTOPILOT_TIMEOUT_TEST_GATE`** (Timeouts section above) — the timeout for the whole test gate phase: setup, test execution, and result parsing. It is the outer timeout when the dispatcher runs the test gate as a pipeline step.
-- **`AUTOPILOT_TEST_TIMEOUT`** — the timeout for the test command when it runs inside the coder's Stop hooks. Those hooks run lint and tests after every edit while the agent works. This timeout is usually shorter, because the hooks run often and should not block the agent for long.
+- **`AUTOPILOT_TIMEOUT_TEST_GATE`** (Timeouts section above) limits the entire test gate phase, including setup, test execution and result parsing. It is the outer timeout when the dispatcher runs the test gate as a pipeline step.
+- **`AUTOPILOT_TEST_TIMEOUT`** limits how long the test command can run in the coder's Stop hooks. The hooks run lint and tests after every edit. This timeout is usually shorter because the hooks run often and should not block the agent for long.
 
 **`AUTOPILOT_MAX_TEST_OUTPUT`** sets how many lines of test output go into the fixer and test fixer prompts when tests fail. When the test gate fails, the full output is saved to `.autopilot/logs/test-output-task-N.txt`. The fixer gets this output, truncated to that limit, so it can see which tests failed and why.
 
-`AUTOPILOT_MAX_TEST_OUTPUT` (fixer prompt, default 500 lines) and `AUTOPILOT_TEST_OUTPUT_TAIL` (PR comment tail, default 80 lines) are separate limits. The fixer prompt gets more lines, so the agent has more context for debugging. If you lower `MAX_TEST_OUTPUT` below `TEST_OUTPUT_TAIL`, the fixer sees less test output than the PR comment shows.
+`AUTOPILOT_MAX_TEST_OUTPUT` limits test output in the fixer prompt to 500 lines by default. `AUTOPILOT_TEST_OUTPUT_TAIL` limits the tail of the output in the PR comment to 80 lines by default. The higher default gives the fixer more context for debugging. If you lower `MAX_TEST_OUTPUT` below `TEST_OUTPUT_TAIL`, the fixer sees less test output than the PR comment shows.
 
 When `AUTOPILOT_TEST_CMD` is empty, Autopilot auto-detects the test framework. See [Test Command](#test-command) below for detection details.
 
@@ -174,7 +174,7 @@ When `AUTOPILOT_USE_WORKTREES` is `true` (the default), each task gets its own g
 
 - You can continue working in your repo while Autopilot runs
 - Multiple agents can work on different tasks simultaneously
-- A coder crash cannot leave your working tree dirty
+- A coder crash cannot leave uncommitted changes in your working tree
 
 Set it to `false` for projects with relative symlinks that escape the repo root, submodules with relative paths, or other setups that git worktrees do not support.
 
@@ -185,12 +185,12 @@ AUTOPILOT_USE_WORKTREES="false"
 
 #### Known Limitation: Relative Symlinks
 
-Git worktrees break relative symlinks that point outside the repository (e.g., `data -> ../../shared-data`). Worktrees are at `.autopilot/worktrees/task-N/`, a different directory depth than the project root, so those relative paths resolve to the wrong location.
+Relative symlinks that point outside the repository (e.g., `data -> ../../shared-data`) break in Autopilot worktrees. The worktrees are at `.autopilot/worktrees/task-N/`, deeper than the project root, so those relative paths resolve to the wrong location.
 
 Autopilot checks for these symlinks at three points:
 
 1. **`autopilot init`** — scans tracked files for escaping symlinks and sets `AUTOPILOT_USE_WORKTREES=false` in the generated `autopilot.conf`.
-2. **`autopilot doctor`** — prints a `[WARN]` if escaping symlinks are found, advising the user to disable worktrees.
+2. **`autopilot doctor`** prints a `[WARN]` advising you to disable worktrees if it finds symlinks that point outside the repo root.
 3. **Runtime (`create_task_branch`)** — scans before creating each worktree. If it finds an escaping symlink (e.g., one a developer added after init), it uses direct checkout mode for that task.
 
 The scan uses `git ls-files -s` to find tracked symlinks (mode `120000`), then checks whether each target resolves outside the repo root. The scan does not report a symlink whose target is inside the repo root. A worktree has the same tracked files at the same relative paths, so a relative target inside the repo resolves to the worktree's copy.
@@ -206,7 +206,7 @@ After creating a worktree, Autopilot detects and installs the project's dependen
 | Ruby | `Gemfile` | `bundle install` |
 | Go | `go.mod` | `go mod download` |
 
-A Python project whose `Makefile` has a `setup` rule gets `make -C <worktree> setup` instead of the venv commands, so the project's recipe chooses the Python interpreter. The exit code of `make setup` decides whether the install failed. Autopilot finds the rule by reading the `Makefile` text and does not run `make` to find it.
+If a Python project's `Makefile` has a `setup` rule, Autopilot runs `make -C <worktree> setup` instead of the venv commands. The project's recipe chooses the Python interpreter. Autopilot uses the exit code of `make setup` to determine whether installation failed. It reads the `Makefile` text to find the rule without running `make`.
 
 If several ecosystems are detected, all of them are installed. After that, `AUTOPILOT_WORKTREE_SETUP_CMD` runs if it is set. Use it for custom build steps:
 
@@ -241,7 +241,7 @@ Claude Code asks for permission before it runs tools such as file writes and she
 
 ### TTY Detection
 
-The dispatcher checks `[[ -t 0 ]]` (stdin is a TTY) at startup:
+At startup, the dispatcher uses `[[ -t 0 ]]` to check whether stdin is a TTY.
 
 - **Interactive** (TTY detected): The pipeline runs, and Claude asks for permissions as usual. Use this for manual testing.
 - **Non-interactive** (no TTY, e.g., cron): The pipeline checks whether `AUTOPILOT_CLAUDE_FLAGS` contains `--dangerously-skip-permissions`. If the flag is missing, the dispatcher logs a `CRITICAL` error and exits at once, instead of letting Claude wait for 45 minutes.
@@ -275,17 +275,17 @@ This flag is not the default, on purpose. `--dangerously-skip-permissions` gives
 
 ## Account Setup
 
-Autopilot works best when the dispatcher and the reviewer run under separate Claude Code accounts. The coder and fixer agents often run at the same time as the reviewer and merger agents, so separate accounts avoid competing for one API rate limit and keep billing separate.
+Autopilot works best when the dispatcher and reviewer use separate Claude Code accounts. The coder and fixer agents often run at the same time as the reviewer and merger agents. Separate accounts give each group its own API rate limit and keep billing separate.
 
 ### Single Account (Default)
 
-When both `AUTOPILOT_CODER_CONFIG_DIR` and `AUTOPILOT_REVIEWER_CONFIG_DIR` are empty (the default), all agents use the same Claude configuration: the system default `claude` command with no config directory override.
+When both `AUTOPILOT_CODER_CONFIG_DIR` and `AUTOPILOT_REVIEWER_CONFIG_DIR` are empty (the default), all agents use the system default `claude` command without overriding the config directory.
 
 This is the simplest setup and works for most projects.
 
 ### Multi-Account Mode
 
-To separate coder and reviewer API usage (billing, rate limits, or API keys), use either or both of two mechanisms:
+You can use either or both options to separate coder and reviewer API usage for billing, rate limits or API keys.
 
 #### Option A: Config File Variables
 
@@ -297,16 +297,16 @@ AUTOPILOT_CODER_CONFIG_DIR="/Users/you/.claude-account1"
 AUTOPILOT_REVIEWER_CONFIG_DIR="/Users/you/.claude-account2"
 ```
 
-When one of these is set, Autopilot runs that role's Claude calls with `CLAUDE_CONFIG_DIR=<dir>`:
+When you set a role's config directory, Autopilot uses `CLAUDE_CONFIG_DIR=<dir>` for that role's Claude calls.
 
-- **Coder config** (`AUTOPILOT_CODER_CONFIG_DIR`): Used by the coder, fixer, and test fixer agents.
-- **Reviewer config** (`AUTOPILOT_REVIEWER_CONFIG_DIR`): Used by the reviewer and merger agents. When empty, the system default Claude configuration is used (not the coder config).
-- **Spec review config** (`AUTOPILOT_SPEC_REVIEW_CONFIG_DIR`): Used by the spec compliance reviewer. Falls back to `AUTOPILOT_CODER_CONFIG_DIR` if empty.
+- **Coder config** (`AUTOPILOT_CODER_CONFIG_DIR`): The coder, fixer and test fixer agents use this directory.
+- **Reviewer config** (`AUTOPILOT_REVIEWER_CONFIG_DIR`): The reviewer and merger agents use this directory. If the variable is empty, they use the system default Claude configuration instead of the coder config.
+- **Spec review config** (`AUTOPILOT_SPEC_REVIEW_CONFIG_DIR`): The spec compliance reviewer uses this directory. If the variable is empty, the reviewer uses `AUTOPILOT_CODER_CONFIG_DIR`.
 - **System default**: The diagnostician and summarizer agents always use the system default Claude configuration regardless of these settings.
 
 #### Option B: launchd Account Numbers
 
-When using `autopilot-schedule`, the `--account`, `--dispatcher-account`, and `--reviewer-account` flags control which `CLAUDE_CONFIG_DIR` is injected into each launchd plist:
+The `autopilot-schedule` flags `--account`, `--dispatcher-account`, and `--reviewer-account` control which `CLAUDE_CONFIG_DIR` value goes into each launchd plist.
 
 ```bash
 # Separate accounts: dispatcher on account 1, reviewer on account 2
@@ -332,9 +332,9 @@ Account isolation has two layers:
 1. **launchd layer** (`autopilot-schedule`): Sets `CLAUDE_CONFIG_DIR` in the plist environment so the entry point script runs with that account's config directory.
 2. **Config layer** (`AUTOPILOT_CODER_CONFIG_DIR` / `AUTOPILOT_REVIEWER_CONFIG_DIR`): The code that starts agents reads these variables when it builds each Claude command.
 
-When using launchd with `--dispatcher-account 1 --reviewer-account 2`, the dispatcher process inherits `CLAUDE_CONFIG_DIR=~/.claude-account1` and the reviewer process inherits `CLAUDE_CONFIG_DIR=~/.claude-account2`. Each agent's Claude calls then use that environment-level config directory.
+When you use launchd with `--dispatcher-account 1 --reviewer-account 2`, the dispatcher inherits `CLAUDE_CONFIG_DIR=~/.claude-account1` and the reviewer inherits `CLAUDE_CONFIG_DIR=~/.claude-account2`. Each agent uses the inherited config directory for Claude calls.
 
-For finer-grained control (e.g., the dispatcher's coder and the dispatcher's merger using different accounts), set `AUTOPILOT_CODER_CONFIG_DIR` and `AUTOPILOT_REVIEWER_CONFIG_DIR` in `autopilot.conf`.
+To select accounts by role, set `AUTOPILOT_CODER_CONFIG_DIR` and `AUTOPILOT_REVIEWER_CONFIG_DIR` in `autopilot.conf`. For example, the dispatcher's coder and merger can use different accounts.
 
 ### Setting Up Account Directories
 
@@ -359,13 +359,13 @@ CLAUDE_CONFIG_DIR=~/.claude-account2 claude
 
 ### Custom Claude Binary
 
-If you have a wrapper script or a specific Claude binary path:
+You can specify a wrapper script or the path to a Claude binary.
 
 ```bash
 AUTOPILOT_CLAUDE_CMD="/usr/local/bin/claude-custom"
 ```
 
-The preflight check confirms that the configured command is on `PATH`, or exists at the given path.
+The preflight check confirms that the configured command is on `PATH` or exists at the given path.
 
 ---
 
@@ -418,7 +418,7 @@ If you find no accessibility issues, respond with exactly: NO_ISSUES_FOUND
 EOF
 ```
 
-Then add it to your config:
+Then add the reviewer to your config.
 
 ```bash
 AUTOPILOT_REVIEWERS="general,dry,performance,security,design,accessibility"
@@ -457,7 +457,7 @@ export OPENAI_API_KEY="sk-..."
 AUTOPILOT_REVIEWERS="general,security,codex"
 ```
 
-Codex is **not included in the default reviewer list**. If `codex` is in the list but the `codex` CLI is not installed, the Codex review is skipped and a log message says so.
+Codex is **not included in the default reviewer list**. If the list includes `codex` but the `codex` CLI is missing, Autopilot skips the Codex review and logs the reason.
 
 ### How It Works
 
@@ -480,8 +480,8 @@ When `codex` is in the reviewer list, Autopilot:
 
 Run `autopilot doctor` to verify Codex setup. When `codex` is in the reviewer list, doctor checks:
 
-- `codex` CLI is on PATH
-- `OPENAI_API_KEY` environment variable is set
+- The `codex` CLI is on PATH
+- The `OPENAI_API_KEY` environment variable is set
 
 ### Confidence Tuning
 
@@ -493,7 +493,7 @@ Run `autopilot doctor` to verify Codex setup. When `codex` is in the reviewer li
 
 ## Interactive Reviewer Mode
 
-By default, reviewers run in non-interactive (`--print`) mode: the PR diff goes to the reviewer on stdin, and the reviewer has no tool access. Interactive mode gives reviewers full tool access, so they can explore the repository, read files, and run commands during the review.
+By default, reviewers run in non-interactive (`--print`) mode. They receive the PR diff on stdin and have no tool access. In interactive mode, reviewers have full tool access and can explore the repository, read files, and run commands during the review.
 
 ### Global Enable
 
@@ -502,11 +502,11 @@ By default, reviewers run in non-interactive (`--print`) mode: the PR diff goes 
 AUTOPILOT_REVIEWER_INTERACTIVE="true"
 ```
 
-When enabled globally, all reviewers run in interactive mode with a separate timeout (`AUTOPILOT_TIMEOUT_REVIEWER_INTERACTIVE`, default: 300s / 5 min).
+If you enable interactive mode globally, all reviewers use it. Interactive mode has a separate timeout (`AUTOPILOT_TIMEOUT_REVIEWER_INTERACTIVE`) that defaults to 300s (5 min).
 
 ### Per-Persona Override
 
-Individual personas can opt into or out of interactive mode using YAML frontmatter in their persona file:
+Use the YAML frontmatter in a persona file to enable or disable interactive mode for that persona:
 
 ```markdown
 ---
@@ -516,18 +516,18 @@ interactive: true
 You are a senior security reviewer...
 ```
 
-Per-persona frontmatter overrides the global `AUTOPILOT_REVIEWER_INTERACTIVE` setting. So most reviewers can run in the faster print mode while specific personas (e.g., security) get full tool access.
+Per-persona frontmatter overrides the global `AUTOPILOT_REVIEWER_INTERACTIVE` setting. You can run most reviewers in the faster print mode and give specific personas, such as security, full tool access.
 
 ### When to Use Interactive Mode
 
-- **Print mode** (default): Fast, cheap, works well for style and pattern-based reviews. The reviewer sees only the diff.
+- **Print mode** (default) is fast and inexpensive. It works well for style and pattern-based reviews. The reviewer sees only the diff.
 - **Interactive mode**: Slower and more expensive, but the reviewer can explore the whole codebase. Use it for security audits, architecture reviews, or design reviews that need to see how the changed code fits into the rest of the system.
 
 ---
 
 ## Context Files
 
-Reference documents that the coder agent should read before implementing each task.
+The coder agent should read these reference documents before implementing each task.
 
 ### Automatic `project.md` Injection
 
@@ -542,10 +542,10 @@ AUTOPILOT_CONTEXT_FILES="docs/spec.md:docs/api-reference.md:docs/design-decision
 ```
 
 - Paths are **colon-separated** (like Unix `PATH`).
-- Relative paths are resolved from the project root.
-- Absolute paths are used as-is.
-- Non-existent files are silently skipped.
-- Multiple files are concatenated with `---` separators.
+- Autopilot resolves relative paths from the project root.
+- Autopilot uses absolute paths as-is.
+- Autopilot skips missing files without warning.
+- Autopilot concatenates multiple files with `---` between them.
 
 Common uses:
 - Project specification documents
@@ -553,7 +553,7 @@ Common uses:
 - Architecture decision records
 - Style guides
 
-See [task-format.md](task-format.md) for more details on how context files integrate with tasks.
+See [task-format.md](task-format.md) for details on how Autopilot uses context files in tasks.
 
 ---
 
@@ -586,7 +586,7 @@ When `AUTOPILOT_TEST_CMD` is set, Autopilot does not use auto-detection or its a
 
 ## Spec Compliance Review
 
-Autopilot periodically reviews merged PRs against your project specification to detect drift:
+Autopilot periodically checks whether merged PRs comply with your project specification:
 
 ```bash
 # Run spec review every 5 merged tasks (default)
@@ -681,7 +681,7 @@ make live-test-github   # Creates a real GitHub repo for the test
 
 ## Inspecting Effective Config
 
-When the dispatcher starts, it writes the effective configuration, with the source of each value, to `.autopilot/logs/pipeline.log`:
+At startup, the dispatcher writes the effective configuration and the source of each value to `.autopilot/logs/pipeline.log`:
 
 ```
   AUTOPILOT_CLAUDE_CMD=claude [default]
@@ -691,4 +691,4 @@ When the dispatcher starts, it writes the effective configuration, with the sour
   ...
 ```
 
-Each variable shows its value and where it came from: `[default]`, `[autopilot.conf]`, `[.autopilot/config.conf]`, or `[env]`.
+The log lists each variable's value and source. The source is `[default]`, `[autopilot.conf]`, `[.autopilot/config.conf]`, or `[env]`.

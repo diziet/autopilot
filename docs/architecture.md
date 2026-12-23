@@ -1,20 +1,20 @@
 # Architecture
 
-How Autopilot's internals work: the state machine, concurrency model, crash recovery, agent hooks, metrics, prompts, and reviewer personas.
+This document describes Autopilot's state machine, concurrency model, crash recovery, agent hooks, metrics, prompts, and reviewer personas.
 
 ## Overview
 
-Autopilot is a scheduler-driven pipeline with two entry points:
+The scheduler runs two entry points for the Autopilot pipeline:
 
-- **`autopilot-dispatch`** — drives the state machine (implements, tests, fixes, merges)
-- **`autopilot-review`** — detects `pr_open` state and runs code reviews
+- **`autopilot-dispatch`** — runs the state machine for implementation, testing, fixes, and merges
+- **`autopilot-review`** — runs code reviews when the state is `pr_open`
 
-Both run every 15 seconds via macOS launchd (recommended) or cron. Each tick checks quick guards (PAUSE file, live lock PID) and exits in under 10ms when idle. When work is needed, the tick acquires a lock, performs one state transition, and exits.
+macOS launchd (recommended) or cron runs both entry points every 15 seconds. On each tick, each entry point checks for a PAUSE file and a live process with the lock PID. When idle, it exits in under 10ms. When work is needed, it acquires a lock, performs one state transition, and exits.
 
 Additional entry points support setup and operations:
 
 - **`autopilot-init`** — interactive setup wizard that scaffolds config, tasks, CLAUDE.md, and scheduling
-- **`autopilot-doctor`** — non-interactive validation (11 checks) that reports pass/fail with fix instructions
+- **`autopilot-doctor`** — runs 11 checks without user input, reports which checks pass or fail, and explains how to fix failures
 - **`autopilot-start`** — runs doctor, then removes the PAUSE file to start the pipeline
 - **`autopilot-schedule`** — generates, installs, and uninstalls launchd plists for scheduling
 - **`autopilot-status`** — displays pipeline health, state, and scheduling readiness
@@ -25,7 +25,7 @@ All coordination happens through filesystem state (`.autopilot/state.json`) and 
 
 ## State Machine
 
-The dispatcher implements a 10-state finite state machine. Each tick reads the current state, runs the corresponding handler, and transitions to the next state.
+The dispatcher implements a finite state machine with 10 states. On each tick, the dispatcher reads the current state, runs the corresponding handler, and transitions to the next state.
 
 ```
 pending ──→ implementing ──→ test_fixing ─┐
@@ -59,7 +59,7 @@ pending ──→ implementing ──→ test_fixing ─┐
 
 ### Valid Transitions
 
-State transitions are enforced by a whitelist in `lib/state.sh`. The `update_status()` function rejects invalid transitions and logs an error. Valid transitions:
+`lib/state.sh` lists the allowed state transitions. `update_status()` rejects any transition outside that list and logs an error. Valid transitions:
 
 ```
 pending → implementing, completed
@@ -74,7 +74,7 @@ merged → pending, completed
 completed → pending
 ```
 
-`pr_open → test_fixing` is used when test failures are detected after the PR is created. `fixed → reviewed`, `fixed → test_fixing`, and `fixed → pending` are used when post-fix testing or merge conflicts send the task back to an earlier state. `merging → pending` is a full restart, used when the merger process dies repeatedly. `completed → pending` resumes the pipeline when new tasks are added to the task file (see below).
+The pipeline uses `pr_open → test_fixing` when it detects test failures after PR creation. After a fix, test results or merge conflicts can return the task to an earlier state via `fixed → reviewed`, `fixed → test_fixing`, or `fixed → pending`. If the merger process dies repeatedly, `merging → pending` restarts the task from the beginning. When new tasks are added to the task file, `completed → pending` resumes the pipeline (see below).
 
 ### Clean-Review Skip
 
@@ -84,23 +84,23 @@ When all reviewer personas return `NO_ISSUES_FOUND`, the pipeline skips the fixe
 reviewed → fixed  (instead of reviewed → fixing → fixed)
 ```
 
-The dispatcher reads the `is_clean` flag in `reviewed.json`. If the flag is true for all reviewers, the dispatcher transitions directly from `reviewed` to `fixed`, which saves a full agent cycle (~15 minutes). This skip is common for well-scoped tasks that produce clean implementations.
+The dispatcher reads the `is_clean` flag in `reviewed.json` for each reviewer. If every flag is true, the dispatcher transitions directly from `reviewed` to `fixed`. Skipping the fixer saves a full agent cycle (~15 minutes). The pipeline commonly skips the fixer for well-scoped tasks whose implementations pass review without issues.
 
 ### Auto-Resume from Completed
 
-The `completed` state is not terminal. On each tick, `_handle_completed()` re-scans the tasks file and compares the current task number with the total task count. If new tasks have been added (`current_task <= total_tasks`), the pipeline transitions back to `pending` and starts the next task. You can append tasks to the task file at any time; the pipeline resumes on the next 15-second tick with no manual step.
+The pipeline can resume from `completed`. On each tick in this state, `_handle_completed()` scans the tasks file again and compares the current task number with the total task count. If new tasks have been added (`current_task <= total_tasks`), the pipeline returns to `pending` and starts the next task. You can append tasks to the task file at any time. The pipeline resumes automatically on the next 15-second tick.
 
 ### Draft PR and Incremental Pushes
 
 Before the coder starts, the dispatcher pushes the task branch and opens a **draft PR** with `gh pr create --draft`, so tasks in progress are visible on GitHub. During implementation, a post-commit push hook (`autopilot-push-hook`) pushes each commit as it is made, so the PR stays current. After the coder finishes, `gh pr ready` marks the draft PR "ready for review".
 
-All draft PR steps are best-effort: a failure does not stop the coder from running. If the push or the PR creation fails, the step is retried once after a 5-second delay.
+The coder runs even if a draft PR step fails. If the push or PR creation fails, Autopilot retries the failed step once after a 5-second delay.
 
 ### Background Test Gate
 
-After the coder finishes, the test gate runs the project's test suite. The test gate can run in the background in a detached git worktree, so the tests run in parallel with the review cycle.
+After the coder finishes, the test gate runs the project's test suite. It can run in the background in a detached Git worktree so tests and reviews run in parallel.
 
-Exit codes from the test gate drive state transitions:
+The test gate's exit code determines the state transition:
 
 | Code | Constant | Meaning |
 |------|----------|---------|
@@ -116,22 +116,22 @@ When the coder's Stop hooks have already verified tests pass (SHA flag match), t
 
 ## Coder Hooks
 
-Autopilot installs lint and test Stop hooks into Claude's `settings.json` before spawning the coder or fixer agent. These hooks run after every edit, so the agent sees lint errors and test failures while it works.
+Before starting the coder or fixer agent, Autopilot installs lint and test Stop hooks in Claude's `settings.json`. The hooks run after every edit so the agent can see lint errors and test failures as it works.
 
 ### Hook Lifecycle
 
 1. **Install** (`install_hooks()`): Before spawning the agent
-   - Back up the current `settings.json` (only if no backup exists, so the clean backup survives a crash)
-   - Build lint command (`make lint` if available, else `true`)
-   - Build test command (`AUTOPILOT_TEST_CMD` or `make test` if available, else `true`)
+   - Back up the current `settings.json` only if no backup exists. This preserves the original backup after a crash.
+   - Use `make lint` as the lint command if available. Otherwise, use `true`.
+   - Use `AUTOPILOT_TEST_CMD` or `make test` as the test command if available. Otherwise, use `true`.
    - Merge hook entries into `settings.json` via `jq`
 
 2. **Active**: During agent execution
    - Claude runs hooks after each file edit
    - The agent sees the hook output and can correct its work
-   - Hooks write SHA flags when tests pass (used by test gate to skip re-runs)
+   - When tests pass, the hooks write SHA flags so the test gate can skip rerunning the tests
 
-3. **Remove** (`remove_hooks()`): After agent finishes
+3. **Remove** (`remove_hooks()`): After the agent finishes
    - Restore from backup (atomic `mv`) if backup exists
    - Otherwise, filter out `autopilot-*` hook entries via `jq`
 
@@ -139,8 +139,8 @@ Autopilot installs lint and test Stop hooks into Claude's `settings.json` before
 
 Two entries are added to `settings.json` under `hooks.stop`:
 
-- `autopilot-lint-hook` — runs `make lint` (or `true` if unavailable)
-- `autopilot-test-hook` — runs `AUTOPILOT_TEST_CMD` or `make test` (or `true`)
+- `autopilot-lint-hook` — runs `make lint` if available. Otherwise, it runs `true`.
+- `autopilot-test-hook` — runs `AUTOPILOT_TEST_CMD` or `make test` if available. Otherwise, it runs `true`.
 
 Hook commands use absolute project paths so they work regardless of Claude's working directory. The `description` field identifies autopilot hooks during removal.
 
@@ -154,21 +154,21 @@ The scheduler-driven design provides crash recovery. If an agent process dies mi
 
 ### Recovery Points
 
-**Coder crash** (`implementing` state on fresh tick):
+**Coder crash** (a new tick starts in `implementing`):
 - The dispatcher detects that no coder process is running
-- Increments the retry counter
-- Transitions back to `pending` for a retry (strategy depends on retry count — see below)
-- After `AUTOPILOT_MAX_RETRIES` (default: 5) failures, runs a diagnosis agent and skips the task
+- The dispatcher increments the retry counter
+- The dispatcher returns to `pending` to retry the task. The retry strategy depends on the retry count (see below).
+- After `AUTOPILOT_MAX_RETRIES` failures (5 by default), the dispatcher runs a diagnosis agent and skips the task
 
-**Fixer crash** (`fixing` state on fresh tick):
-- Increments the retry counter
-- Transitions back to `pending` for a retry (same retry/diagnosis logic as coder crash)
+**Fixer crash** (a new tick starts in `fixing`):
+- The dispatcher increments the retry counter
+- The dispatcher returns to `pending` to retry the task. It uses the same retry and diagnosis rules as for a coder crash.
 
-**Merger crash** (`merging` state on fresh tick):
-- Increments the retry counter
-- Transitions back to `pending` for a retry (same retry/diagnosis logic as coder crash)
-- On REJECT verdict (not a crash), transitions to `reviewed` with diagnosis hints for the next fixer
-- When the `make merge` gate fails (not a crash), transitions to `reviewed` with the gate output as diagnosis hints and uses one retry; see [Merging](#merging)
+**Merger crash** (a new tick starts in `merging`):
+- The dispatcher increments the retry counter
+- The task returns to `pending` for a retry. Retries and diagnosis follow the same rules as for a coder crash.
+- If the merger returns a REJECT verdict instead of crashing, the task moves to `reviewed` with diagnosis hints for the next fixer.
+- If the `make merge` gate fails without a crash, the task moves to `reviewed` and uses one retry. The gate output provides diagnosis hints. See [Merging](#merging).
 
 ### Three-Phase Coder Retry Strategy
 
@@ -180,7 +180,7 @@ The coder retry strategy preserves partial work on early retries and resets on l
 | 1–2 | Phase A (preserve) | Check out existing branch, push unpushed commits | "Previous Attempt Context" — continue from existing commits |
 | 3+ | Phase B (reset) | Delete stale branch, create fresh from target | "Previous Attempt Note" — avoid failed approaches |
 
-**Phase A** (retries 1–2): The existing task branch is preserved. Any unpushed commits are pushed before the coder starts. The agent's prompt tells it to continue from the existing work on the branch.
+**Phase A** (retries 1–2): Autopilot keeps the existing task branch and pushes any unpushed commits before the coder starts. The prompt tells the coder to continue from the existing work on the branch.
 
 **Phase B** (retries 3+): The task branch is deleted and recreated fresh from the target branch. The agent's prompt states how many previous attempts failed and tells it to avoid the approaches that failed. This stops the coder from repeating a failed approach.
 
@@ -199,19 +199,19 @@ When `retry_count` reaches the maximum:
 2. Findings are written to `.autopilot/logs/diagnosis-task-N.md`
 3. The task is skipped and the pipeline advances
 
-When `test_fix_retries` is used up, `test_fixing` escalates to a full retry: the task returns to `pending` with a fresh coder, and `retry_count` is incremented.
+When `test_fix_retries` reaches its limit, `test_fixing` starts a full retry. The task returns to `pending` with a new coder, and `retry_count` increases by one.
 
 When `network_retry_count` reaches `AUTOPILOT_MAX_NETWORK_RETRIES` (default <!-- fact:max-network-retries -->100<!-- /fact -->), the pipeline hard-pauses by writing the reason to `.autopilot/PAUSE` (e.g., `"Network retries exhausted (<count>/<max>) for task N"`). This stops the pipeline until the network issue is resolved and the PAUSE file is removed. Network retries never count against the task's `retry_count` budget. They are counted separately, so transient connectivity problems do not cause a task to be skipped.
 
 ### Diagnosis Hints
 
-When the merger rejects a PR, its output explains why. That feedback is saved to `.autopilot/diagnosis-hints-task-N.md` and added to the next fixer prompt, so the fixer knows what the merger found wrong. When the `make merge` gate fails, the last 100 lines of its output go to the same file.
+When the merger rejects a PR, Autopilot saves the merger's explanation to `.autopilot/diagnosis-hints-task-N.md` and adds it to the next fixer prompt. When the `make merge` gate fails, Autopilot saves the last 100 lines of gate output to the same file.
 
 ### Hook Recovery
 
 If the dispatcher crashes between installing and removing hooks:
 - The backup file (`settings.json.autopilot-backup`) persists
-- On the next hook installation, the backup is preserved (not overwritten)
+- The next hook installation leaves the original backup unchanged
 - On removal, the original backup is restored
 - This ensures `settings.json` is never left in a corrupted state
 
@@ -219,7 +219,7 @@ If the dispatcher crashes between installing and removing hooks:
 
 ## Lock and Concurrency Model
 
-Autopilot uses PID-based filesystem locks to prevent concurrent execution. The dispatcher and reviewer each have their own lock, so they can run at the same time.
+Autopilot uses PID-based filesystem locks to prevent multiple dispatchers or multiple reviewers from running at once. The dispatcher and reviewer use separate locks, so they can run at the same time.
 
 ### Lock Files
 
@@ -232,7 +232,7 @@ Each lock file contains the PID of the owning process.
 
 ### Acquisition
 
-Lock acquisition uses the shell's `noclobber` mode (`set -C`) for atomic file creation, which prevents TOCTOU races between concurrent ticks:
+The process acquires the lock by creating the lock file atomically with the shell's `noclobber` mode (`set -C`). This prevents TOCTOU races between concurrent ticks.
 
 ```bash
 # Atomic creation — fails if file already exists
@@ -243,18 +243,18 @@ If the lock file already exists, the process checks whether it is stale before g
 
 ### Stale Lock Detection
 
-A lock is considered stale if either condition is true:
+A lock is stale if either condition is true:
 
 1. **Dead PID**: `ps -p $PID` fails (the owning process is gone)
 2. **Aged out**: The lock file is older than `AUTOPILOT_STALE_LOCK_MINUTES`
 
 By default, the stale lock threshold is **derived** from the longest configured agent timeout plus a 5-minute buffer. For example, with the default `AUTOPILOT_TIMEOUT_CODER=2700` (45 min), the threshold is 50 minutes. `_compute_stale_lock_minutes()` in `lib/config.sh` computes it. An explicit value in the config overrides it.
 
-Stale locks are removed and re-acquired atomically. The re-acquisition is another `noclobber` write, so when two processes detect the same stale lock at the same time, only one of them acquires it.
+The process removes and reacquires a stale lock atomically. It uses another `noclobber` write to reacquire the lock. If two processes detect the same stale lock at the same time, only one acquires it.
 
 ### Release
 
-Only the process that acquired the lock can release it. The lock PID is compared against `$$`:
+Only the process that acquired the lock can release it. To verify ownership, the process compares the PID in the lock file with `$$`.
 
 ```bash
 if [[ "$lock_pid" = "$$" ]]; then
@@ -269,11 +269,11 @@ A cleanup trap (`trap ... EXIT`) calls `release_lock` on exit, even on unexpecte
 Before they try to acquire the lock, which requires sourcing the libraries, entry points run quick guards that exit in under 10ms:
 
 1. **PAUSE file check**: If `.autopilot/PAUSE` exists with content (hard pause), exit immediately. If the file exists but is empty (soft pause), set a flag and continue.
-2. **Live PID check**: If the lock file exists and its PID is alive, exit immediately
+2. **Live PID check**: If the lock file exists and the process with the recorded PID is still running, exit immediately.
 
 On idle ticks, these guards skip library loading and config parsing.
 
-**Soft pause** (`touch .autopilot/PAUSE`): The pipeline finishes its current phase (e.g., the coder run) and then stops. At each phase boundary, `check_soft_pause()` tests the flag and exits cleanly, so a running agent is not interrupted mid-work.
+**Soft pause** (`touch .autopilot/PAUSE`): The pipeline finishes its current phase, such as a coder run, before stopping. At each phase boundary, `check_soft_pause()` checks the flag and exits cleanly if the flag is set. The pause does not interrupt a running agent.
 
 **Hard pause** (`echo "reason" > .autopilot/PAUSE`): The pipeline exits immediately on the next tick without starting any new work.
 
@@ -305,7 +305,7 @@ task_number,pr_number,implementing_sec,test_fixing_sec,pr_open_sec,
 reviewed_sec,fixing_sec,merging_sec,total_sec
 ```
 
-Phase durations are summed in the `phase_durations` object in `state.json`. On each state transition, the time spent in the old phase is added to that phase's total. When the task completes, the totals are written as one CSV row.
+Autopilot stores each phase's total duration in the `phase_durations` object in `state.json`. On each state transition, it adds the time spent in the previous phase to that phase's total. When the task completes, Autopilot writes the totals to one CSV row.
 
 **`token_usage.csv`** — per-agent token and cost tracking:
 ```
@@ -317,7 +317,7 @@ Each row is parsed from Claude's JSON output after an agent invocation.
 
 ### CSV Schema Auto-Update
 
-If the CSV header changes (e.g., a pipeline upgrade adds a column), the header is rewritten in place and the existing data rows are kept. This prevents schema mismatches when the pipeline changes.
+When the CSV header changes, Autopilot rewrites the header in place and keeps the existing data rows. This prevents schema mismatches when a pipeline upgrade adds a column or otherwise changes the header.
 
 ### Timer Instrumentation
 
@@ -327,13 +327,13 @@ Sub-step timing uses `_timer_start()` and `_timer_log()` from `lib/timer.sh` for
 
 All output goes to `.autopilot/logs/pipeline.log` via `log_msg()`. Format: ISO 8601 UTC timestamp, level (DEBUG/INFO/WARNING/ERROR), message.
 
-**Log rotation**: When the log exceeds `AUTOPILOT_MAX_LOG_LINES` (default: 50000), it is truncated to the most recent lines.
+**Log rotation**: When the log exceeds `AUTOPILOT_MAX_LOG_LINES` (default: 50000), Autopilot removes the oldest lines and keeps the most recent ones.
 
 ---
 
 ## Prompts
 
-Agent behavior is controlled by markdown prompt templates in the `prompts/` directory. Each prompt is loaded at runtime and combined with task-specific context.
+Markdown prompt templates in `prompts/` control agent behavior. Autopilot loads each prompt at runtime and adds context for the task.
 
 ### Prompt Files
 
@@ -349,32 +349,32 @@ Agent behavior is controlled by markdown prompt templates in the `prompts/` dire
 
 ### Prompt Construction
 
-The coder prompt is assembled from multiple sources:
+Autopilot builds the coder prompt from these sources:
 
 1. **Base template** — `prompts/implement.md` (instructions, constraints, conventions)
-2. **`project.md`** — auto-injected if present in the project root (high-level project context)
+2. **`project.md`** — Autopilot adds this file for high-level project context if it exists in the project root.
 3. **Reference documents** — files listed in `AUTOPILOT_CONTEXT_FILES` (spec, API docs, etc.)
-4. **Task body** — the full task section from the tasks file (heading + description)
+4. **Task body** — the full task section from the tasks file, including the heading and description
 5. **Completed summaries** — prior task summaries from `.autopilot/completed-summary.md`
 6. **Branch naming** — reminder to use `${AUTOPILOT_BRANCH_PREFIX}/task-N`
 
-The fixer prompt similarly includes the review comments fetched from GitHub, plus any diagnosis hints from previous merger rejections.
+The fixer prompt includes review comments from GitHub and any diagnosis hints from previous merger rejections.
 
 ### Agent Invocation
 
 All agents are spawned through `lib/claude.sh`, which provides:
 
-- `build_claude_cmd()` — constructs the full command from config (binary, flags, output format, optional config dir)
-- `run_claude()` — timeout wrapper with `unset CLAUDECODE` isolation (prevents session reuse bugs)
+- `build_claude_cmd()` — builds the full command from the configured binary, flags, output format, and optional config directory
+- `run_claude()` — enforces a timeout and runs `unset CLAUDECODE` to prevent session reuse bugs
 - `extract_claude_text()` — parses Claude's JSON output to extract the `.result` text field
 
-Every invocation runs `unset CLAUDECODE` before launching, so the new process does not attach to an existing session.
+Before each launch, Autopilot runs `unset CLAUDECODE` so the new process does not attach to an existing session.
 
 ---
 
 ## Reviewer Personas
 
-The review system runs multiple specialized reviewers in parallel against each PR diff. Each reviewer is defined by a markdown persona file in the `reviewers/` directory.
+The review system runs multiple specialized reviewers in parallel on each PR diff. A Markdown persona file in `reviewers/` defines each reviewer.
 
 ### Built-in Personas
 
@@ -391,10 +391,10 @@ The design reviewer was added because the other four personas missed issues of m
 ### Review Execution
 
 1. **Fetch diff**: `gh pr diff` with metadata header, guarded by `AUTOPILOT_MAX_DIFF_BYTES` (default: <!-- fact:max-diff-kb -->500<!-- /fact --> KB)
-2. **Spawn reviewers**: For each persona in `AUTOPILOT_REVIEWERS`, Claude is spawned in the background with the persona prompt. In print mode (default), the diff is piped via stdin. In interactive mode, the diff is embedded in the prompt and the reviewer has full tool access to explore the repository.
-3. **Collect results**: Wait for all background processes, gather output from temp files
+2. **Spawn reviewers**: For each persona in `AUTOPILOT_REVIEWERS`, start Claude in the background with the persona prompt. In print mode (the default), pipe the diff to Claude via stdin. In interactive mode, include the diff in the prompt and give the reviewer full tool access to explore the repository.
+3. **Collect results**: Wait for all background processes to finish, then collect their output from temporary files.
 4. **Post comments**: Format and post via `gh pr comment` with reviewer display name and SHA tag
-5. **Dedup tracking**: Record the reviewed head SHA in `.autopilot/reviewed.json` to prevent re-reviewing unchanged code
+5. **Dedup tracking**: Record the reviewed head SHA in `.autopilot/reviewed.json` to avoid reviewing unchanged code again.
 
 ### Interactive vs. Print Mode
 
@@ -418,7 +418,7 @@ The `reviewed.json` file tracks which PRs have been reviewed and at which commit
 
 Add a custom persona in two steps:
 
-1. Create a markdown file `reviewers/<name>.md` with the system prompt, where `<name>` is the persona name (e.g., `accessibility`)
+1. Create a Markdown file `reviewers/<name>.md` containing the system prompt. Replace `<name>` with the persona name, such as `accessibility`.
 2. Add the name (without `.md`) to `AUTOPILOT_REVIEWERS` in your config
 
 Custom personas must follow these conventions:
@@ -428,7 +428,7 @@ Custom personas must follow these conventions:
 - **Scope**: Focus on a specific aspect of code quality to avoid overlap with built-in personas
 - **Actionability**: Provide concrete fix suggestions, not just observations
 
-To run a subset of reviewers, list only those in `AUTOPILOT_REVIEWERS`. A persona file in `reviewers/` runs only when its name is listed.
+To run a subset of reviewers, list only their names in `AUTOPILOT_REVIEWERS`. Autopilot runs a persona from `reviewers/` only if its name appears in the list.
 
 See [configuration.md](configuration.md#custom-reviewers) for complete examples.
 
@@ -436,15 +436,15 @@ See [configuration.md](configuration.md#custom-reviewers) for complete examples.
 
 ## Fixer Diagnostics and Fail-Fast
 
-When the fixer agent exits with a non-zero code and produces no commits, the pipeline skips the expensive postfix verification step (fail-fast). It posts a result comment on the PR, increments the retry counter, and then retries or escalates to diagnosis.
+If the fixer exits with a non-zero code and produces no commits, the pipeline skips the costly postfix verification step (fail-fast). It posts the result in a PR comment, increments the retry counter, and then retries or starts diagnosis.
 
-Before the fixer is spawned, `lib/fixer-diagnostics.sh` checks the prompt and config. After the fixer exits, the same script logs the exit code, output size and JSON validity, and keeps stderr when the output is empty. An optional retry delay (`AUTOPILOT_FIXER_RETRY_DELAY`, default: 30s) prevents back-to-back retries when a failure persists.
+Before the fixer starts, `lib/fixer-diagnostics.sh` checks the prompt and config. After the fixer exits, the script logs the exit code, the output size, and whether the output is valid JSON. If the output is empty, the script saves stderr. An optional retry delay (`AUTOPILOT_FIXER_RETRY_DELAY`, default: 30s) prevents immediate retries when a failure persists.
 
 ---
 
 ## Network Error Handling
 
-`lib/network-errors.sh` detects transient network errors (DNS failures, connection timeouts, HTTP 502, etc.) by matching patterns in the failure output. A network error does not increment the retry counter, so transient connectivity problems do not use up the task's retry budget.
+`lib/network-errors.sh` matches patterns in failure output to detect transient network errors such as DNS failures, connection timeouts, and HTTP 502 responses. These errors do not increment the task's retry counter.
 
 A network error is retried up to `AUTOPILOT_MAX_NETWORK_RETRIES` times (default: <!-- fact:max-network-retries -->100<!-- /fact -->) before the failure is treated as permanent.
 
@@ -458,7 +458,7 @@ When the test gate fails, the full test output is saved to `.autopilot/logs/test
 
 ## Test Summary in PR Comments
 
-`lib/test-summary.sh` parses test output from multiple frameworks (bats TAP format, pytest, or generic pass/fail patterns) and generates one-line summaries such as:
+`lib/test-summary.sh` parses bats TAP output, pytest output, or generic pass/fail patterns and generates one-line summaries such as:
 
 - `Tests: 1851 total, 1851 passed, 0 failed (312s)`
 - `Tests: 822/1851 ran, killed by timeout after 300s`
@@ -475,7 +475,7 @@ After each reviewer agent completes, `lib/review-runner.sh` saves the agent's JS
 
 ## PR Status Comments
 
-`lib/pr-comments.sh` posts short status comments on PRs after pipeline events such as test gate failures and fixer completions, so anyone watching the PR on GitHub sees pipeline activity.
+`lib/pr-comments.sh` posts short status comments on GitHub PRs after pipeline events such as test gate failures and fixer completions. Anyone watching the PR can see these updates.
 
 ---
 
@@ -495,22 +495,22 @@ After the merger approves a PR, `merge_task_pr` in `lib/merge-pr.sh` merges it i
 | `make-merge` | `make merge pr=N` |
 | `squash` | `gh pr merge --squash --delete-branch` |
 
-A squash merge creates one commit whose subject is the PR title, such as `Task 190: Per-step model selection (coder, fixer, reviewers per-persona, merger) (#217)`, and deletes the remote task branch.
+A squash merge creates one commit and deletes the remote task branch. The commit subject is the PR title, such as `Task 190: Per-step model selection (coder, fixer, reviewers per-persona, merger) (#217)`.
 
 `make merge` is the target repository's own merge command, and `lib/make-merge.sh` runs it in the task worktree. It runs the repository's gate on a preview merge of the PR into `main`, under the repository's gate lock. It merges with a merge commit only if neither `origin/main` nor the PR head moved during the gate. When it ran in a task worktree, it then removes that worktree and deletes the local branch; `cleanup_task_worktree` later finds no worktree and returns. The remote branch stays on origin. In both modes the dispatcher moves to `merged` only after `gh pr view` reports the PR as `MERGED`.
 
-Before `make merge`, Autopilot reopens a closed PR and marks a draft PR ready, as it does before a squash merge. The output of each run goes to `.autopilot/logs/make-merge-task-N.log` in the project directory, not in the worktree. `AUTOPILOT_TIMEOUT_MERGE` (default 1800 seconds) limits each run.
+Before `make merge`, Autopilot reopens a closed PR and marks a draft PR ready, as it does before a squash merge. Autopilot saves each run's output to `.autopilot/logs/make-merge-task-N.log` in the project directory, outside the worktree. `AUTOPILOT_TIMEOUT_MERGE` (default 1800 seconds) limits each run.
 
-`make` exits 2 for every failed recipe, so its exit code only says whether the PR merged. For a failure, the refusal line from `scripts/merge.py` selects the path:
+`make` exits with code 2 for every failed recipe, so the exit code tells Autopilot only whether the PR merged. If the merge fails, Autopilot uses the refusal line from `scripts/merge.py` to determine what to do next.
 
-- **The gate failed on the preview merge** (`merge: refused (closed): gate failed`). The last 100 lines of output become the diagnosis hints. The task uses one retry, the PR's clean-review record is cleared, and the status returns to `reviewed`, so the fixer runs. At `AUTOPILOT_MAX_RETRIES` the task goes to diagnosis and is skipped. Retrying the merge would run the same failing gate again.
-- **Any other refusal, or a timeout.** This covers uncommitted or untracked files in the worktree, a local `main` with commits that `origin/main` lacks, and a base or PR head that moved during the gate. `make_merge_pr` logs an ERROR with the refusal line and the output path. The task then takes the merge retry path: `_retry_merge_or_fallback` retries the merge on up to 3 later ticks, then calls `_retry_or_diagnose`.
+- **The gate failed on the preview merge** (`merge: refused (closed): gate failed`). Autopilot uses the last 100 lines of output as diagnosis hints. It counts one retry, clears the PR's clean-review record, and returns the task to `reviewed` so the fixer runs. When the retry count reaches `AUTOPILOT_MAX_RETRIES`, Autopilot diagnoses the failure and skips the task. Retrying the merge would run the same failing gate again.
+- **Any other refusal, or a timeout.** Other refusals include uncommitted or untracked files in the worktree, commits on local `main` that `origin/main` lacks, and changes to the base or PR head during the gate. `make_merge_pr` logs an ERROR with the refusal line and the output path. `_retry_merge_or_fallback` retries the merge on up to 3 later ticks, then calls `_retry_or_diagnose`.
 
-If the task worktree is missing, `auto` looks for the rule in the project directory. A repository with `make merge` then fails the merge instead of getting a squash merge that skips its gate.
+If the task worktree is missing, `auto` looks for the `make merge` rule in the project directory. If the rule exists, the merge fails. This prevents a squash merge from bypassing the repository's gate.
 
-`make merge` refuses a worktree with an uncommitted change or a file that git neither tracks nor ignores. Autopilot writes its test gate and push files under `.autopilot/` in the worktree, and symlinks the project's `CLAUDE.md` and `.claude/` into each worktree that lacks them. A repository that uses `make merge` must therefore ignore `.autopilot/`, as `autopilot-init` sets up, and track or ignore `CLAUDE.md` and `.claude/`. A file that a coder, fixer or test run leaves in the worktree also makes every `make merge` attempt refuse, until the task's retries run out.
+`make merge` refuses to merge if the worktree contains an uncommitted change or a file that Git neither tracks nor ignores. Autopilot writes its test gate and push files under `.autopilot/` in the worktree. It also symlinks the project's `CLAUDE.md` and `.claude/` into each worktree that lacks them. A repository that uses `make merge` must ignore `.autopilot/`, as `autopilot-init` configures it to do. The repository must also track or ignore `CLAUDE.md` and `.claude/`. If a coder, fixer, or test run leaves an untracked, unignored file in the worktree, `make merge` refuses every attempt until the task runs out of retries.
 
-launchd starts the dispatcher without `TMPDIR`, and the target repositories keep their gate lock in `$TMPDIR`. When `TMPDIR` is unset, `make_merge_pr` sets it to the output of `getconf DARWIN_USER_TEMP_DIR`, so the daemon's gate waits for the same lock file as a gate run from a terminal.
+launchd starts the dispatcher without `TMPDIR`. The target repositories store their gate lock in `$TMPDIR`. When `TMPDIR` is unset, `make_merge_pr` sets it to the output of `getconf DARWIN_USER_TEMP_DIR`. The daemon's gate then waits for the same lock file as a gate run from a terminal.
 
 Verified 2026-09-25: writing-generator, narrative-linter, culture, novel-deconstructor, mathviz and autopilot each have this `merge` rule, print `merge: refused (closed): gate failed` for a gate failure, and keep the gate lock in `$TMPDIR`.
 
@@ -529,7 +529,7 @@ Failed test file paths are tracked between runs via `.autopilot/.last-failed-tes
 
 ## Async Spec Review
 
-`lib/spec-review-async.sh` runs spec compliance reviews in the background and tracks them with a PID file, so a long spec review (up to 20 minutes) does not block the dispatcher. On later ticks, the dispatcher calls `check_spec_review_completion()` to see whether the review has finished.
+`lib/spec-review-async.sh` runs spec compliance reviews in the background and tracks them with a PID file. A review can take up to 20 minutes without blocking the dispatcher. On later ticks, the dispatcher calls `check_spec_review_completion()` to see whether the review has finished.
 
 ---
 
@@ -539,10 +539,10 @@ When `AUTOPILOT_USE_WORKTREES` is `true` (the default), each task runs in an iso
 
 ### Creation
 
-During the `pending` handler (before transitioning to `implementing`):
+The `pending` handler runs these steps before the task transitions to `implementing`:
 
 1. `create_task_branch()` in `lib/git-ops.sh` creates the worktree via `git worktree add .autopilot/worktrees/task-N -b autopilot/task-N`
-2. `install_worktree_deps()` in `lib/worktree-deps.sh` auto-detects and installs project dependencies (Node.js, Python, Ruby, Go, plus custom `AUTOPILOT_WORKTREE_SETUP_CMD`). See [configuration.md — Worktree Dependency Installation](configuration.md#worktree-dependency-installation) for the full detection table.
+2. `install_worktree_deps()` in `lib/worktree-deps.sh` detects and installs project dependencies for Node.js, Python, Ruby and Go. It also supports a custom setup command in `AUTOPILOT_WORKTREE_SETUP_CMD`. See [configuration.md — Worktree Dependency Installation](configuration.md#worktree-dependency-installation) for the full detection table.
 3. If setup fails and `AUTOPILOT_WORKTREE_SETUP_OPTIONAL` is `false` (default), the task fails. If `true`, a warning is logged and the pipeline continues.
 
 ### During Execution
@@ -560,10 +560,10 @@ The coder, fixer, and test-fixer agents all run inside the worktree directory. C
 
 ### Symlink Safety
 
-Relative symlinks that point outside the repository break in a git worktree. Autopilot detects these escaping symlinks at three points:
-1. `autopilot-init` — scans tracked files and auto-sets `AUTOPILOT_USE_WORKTREES=false`
-2. `autopilot-doctor` — prints a `[WARN]` if escaping symlinks are found
-3. Runtime (`create_task_branch`) — falls back to direct checkout if escaping symlinks are detected
+Relative symlinks that point outside the repository break in a Git worktree. Autopilot checks for these symlinks at three points:
+1. `autopilot-init` scans tracked files and sets `AUTOPILOT_USE_WORKTREES=false` if it finds these symlinks.
+2. `autopilot-doctor` prints a `[WARN]` if it finds these symlinks.
+3. At runtime, `create_task_branch` falls back to direct checkout if it finds these symlinks.
 
 ---
 
@@ -601,18 +601,18 @@ Three commands set up and validate a project:
 
 ### `autopilot-init`
 
-Interactive setup wizard that scaffolds a project for the pipeline. It is idempotent: a re-run skips existing files. Steps:
+The interactive setup wizard prepares a project for the pipeline. If you run the wizard again, it skips existing files. The wizard runs these steps:
 
 1. Check prerequisites (claude, gh, jq, git, timeout)
-2. Initialize git repo and GitHub remote if missing
+2. Initialize the Git repository and GitHub remote if missing
 3. Verify `gh auth status`
-4. Scaffold `tasks.md` with example tasks
+4. Create `tasks.md` with example tasks
 5. Generate `autopilot.conf` with `--dangerously-skip-permissions`
-6. Scaffold `CLAUDE.md` from template (see below)
-7. Create/update `.gitignore` with `.autopilot/`
+6. Create `CLAUDE.md` from the template (see below)
+7. Create or update `.gitignore` to include `.autopilot/`
 8. Detect multi-account directories
 9. Install launchd scheduling (macOS) or print cron instructions
-10. Create `.autopilot/PAUSE` (starts in paused state)
+10. Create `.autopilot/PAUSE` so the pipeline starts paused
 
 ### `autopilot-doctor`
 
@@ -621,12 +621,12 @@ Non-interactive validation that runs 11 checks and reports pass/fail:
 1. Prerequisites on PATH
 2. GitHub CLI authentication
 3. Config file parseable
-4. Tasks file detection (warns on ambiguity)
+4. Tasks file detection. The command warns if the choice of file is ambiguous.
 5. `.gitignore` contains `.autopilot/`
 6. GitHub remote reachable
 7. `--dangerously-skip-permissions` in flags
-8. Worktree symlink compatibility (warns if escaping symlinks found)
-9. Codex reviewer setup (if `codex` is in reviewer list)
+8. Worktree symlink compatibility. The command warns if it finds relative symlinks that point outside the repository.
+9. Codex reviewer setup. The command runs this check if `codex` is in the reviewer list.
 10. Account directory detection
 11. Claude API smoke test (verifies connectivity per account)
 
@@ -634,7 +634,7 @@ Exits 0 if all pass, 1 if any fail. Each failure includes a fix instruction.
 
 ### `autopilot-start`
 
-Runs `autopilot-doctor` first. If all checks pass and the pipeline is paused, removes `.autopilot/PAUSE`. It is safe to run more than once: it exits cleanly if the pipeline is already running.
+The command runs `autopilot-doctor` first. If all checks pass and the pipeline is paused, the command removes `.autopilot/PAUSE`. If the pipeline is already running, the command exits cleanly.
 
 ---
 
@@ -646,13 +646,13 @@ Runs `autopilot-doctor` first. If all checks pass and the pipeline is paused, re
 2. If no local `CLAUDE.md` but a global `~/.claude/CLAUDE.md` exists with more than 10 lines, skip
 3. Otherwise, copy `examples/CLAUDE.example.md` to the project root
 
-The template covers: commit discipline, testing practices, file hygiene limits, error handling, and a "Project Details" section with placeholder fields (language, framework, test/lint/build commands) for the user to fill in.
+The template covers commit discipline, testing practices, file hygiene limits and error handling. The "Project Details" section has placeholders for the user to enter the language, framework and commands for testing, linting and building.
 
 ---
 
 ## Performance Summary
 
-After a task is merged, `lib/perf-summary.sh` posts a performance summary as a PR comment. The summary is a markdown table showing per-phase metrics:
+After a task is merged, `lib/perf-summary.sh` posts a performance summary as a PR comment. The summary is a Markdown table of metrics for each phase:
 
 | Column | Description |
 |--------|-------------|
@@ -671,7 +671,7 @@ The data comes from the agents' JSON output files and `phase_timing.csv`.
 
 ## Prompt Size Logging
 
-After each coder and fixer invocation, the pipeline logs the prompt size in bytes and estimated token count (~1 token per 4 bytes). The log shows which tasks have unexpectedly large prompts, which might exceed the context window or raise costs.
+After each call to the coder or fixer, the pipeline logs the prompt size in bytes and the estimated token count (~1 token per 4 bytes). The log identifies tasks with unexpectedly large prompts. These prompts may exceed the context window or raise costs.
 
 ---
 

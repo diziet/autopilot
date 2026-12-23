@@ -1,14 +1,14 @@
 # Autopilot — Extraction & Standalone Plan
 
-An autonomous PR pipeline that works through a project's task list with Claude Code agents. One agent implements a task, another reviews it, and the pipeline merges the PR when the quality gates pass.
+Autopilot is an autonomous PR pipeline that uses Claude Code agents to work through a project's task list. One agent implements a task, another reviews it, and the pipeline merges the PR when the quality gates pass.
 
-The pipeline currently lives in `scripts/pr-pipeline/` in the devops repo. This plan extracts it into a standalone repository (`autopilot`) that anyone with Claude Code and a GitHub repo can use.
+The pipeline is currently in `scripts/pr-pipeline/` in the devops repo. This plan moves it into a standalone repository (`autopilot`) that anyone with Claude Code and a GitHub repo can use.
 
 ---
 
 ## 1. What Autopilot Does
 
-Given a markdown task list and a GitHub repository, Autopilot:
+Given a Markdown task list and a GitHub repository, Autopilot:
 
 1. Reads the next task from the list
 2. Spawns a Claude Code agent to implement it on a feature branch
@@ -58,14 +58,14 @@ The pipeline is **scheduler-driven**: two agents, the dispatcher and the reviewe
 ### What's Coupled to This Setup
 
 1. **Claude wrapper scripts** (`claude1`, `claude2`) — 2-line scripts that set `CLAUDE_CONFIG_DIR` per account. The pipeline calls them as `${CLAUDE_SCRIPTS_DIR}/claude${account}`.
-2. **External reviewer** (`pr-review/review.sh`) — `reviewer-cron.sh` hardcodes a relative path `../../pr-review/review.sh`. `pr-review/` is a separate ~686-line review system with its own lib/ and 5 reviewer personas (general, dry, performance, security, design).
+2. **External reviewer** (`pr-review/review.sh`) — `reviewer-cron.sh` hardcodes the relative path `../../pr-review/review.sh`. The separate review system in `pr-review/` has ~686 lines of code, its own lib/ directory and 5 reviewer personas (general, dry, performance, security, design).
 3. **Auto-pull devops** — Both entry points `git pull` the devops repo before sourcing libs. In a standalone repo, the entry points pull the autopilot repo itself, which is simpler.
-4. **`CLAUDECODE` env var** — Every agent spawn runs `unset CLAUDECODE` to prevent session reuse bugs. The standalone repo must keep and document this workaround.
-5. **Branch prefix `pr-pipeline/task-`** — Hardcoded in at least 4 files: dispatcher.sh (`_detect_pr_for_task`), coder.sh, fixer.sh, postfix.sh. All must be updated to use the configured prefix.
-6. **Session pre-warming** (`lib/session-cache.sh`) — Pre-warms Claude sessions with project context using content-hash memoization. Relies on `realpath` (macOS-portable shim included).
+4. **`CLAUDECODE` environment variable** — The pipeline runs `unset CLAUDECODE` each time it spawns an agent to prevent session reuse bugs. The standalone repo must keep and document this workaround.
+5. **Branch prefix `pr-pipeline/task-`** — At least 4 files hardcode the prefix, including dispatcher.sh (`_detect_pr_for_task`), coder.sh, fixer.sh and postfix.sh. Every file that hardcodes the prefix must use the configured prefix instead.
+6. **Session pre-warming** (`lib/session-cache.sh`) — The script pre-warms Claude sessions with project context using content-hash memoization. It requires `realpath` and includes a shim for macOS.
 7. **Git operations offload** (`lib/git-ops.sh`) — The pipeline, not the coder, creates the branch, commits, creates the PR and extracts its title. `_extract_pr_title()` searches for TITLE: and falls back to the oldest commit.
 8. **Coder hooks** (`lib/hooks.sh`) — Installs lint/test Stop hooks on the coder agent to validate its edits as it works. The hooks are installed before the coder or fixer is spawned and removed afterwards.
-9. **Background test gate** — The test gate runs in a detached git worktree (`--detach`) in parallel with the reviewer. It uses Stop hook SHA flags to skip redundant re-runs.
+9. **Background test gate** — The test gate runs in a detached Git worktree (`--detach`) in parallel with the reviewer. It uses Stop hook SHA flags to skip redundant test runs.
 
 ---
 
@@ -123,19 +123,19 @@ autopilot/
 
 ### Key Changes from Current Pipeline
 
-1. **Reviewer inlined** — Bundle the review system (5 reviewer personas and the review logic) into the repo. Nothing depends on `pr-review/`.
-2. **Config file** — Replace hardcoded constants with `autopilot.conf` (bash key=value) loaded at startup. Every value has a default.
+1. **Reviewer included in the repo** — Bundle the 5 reviewer personas and review logic in the repo. Remove all dependencies on `pr-review/`.
+2. **Config file** — Replace hardcoded constants with values from `autopilot.conf` (Bash key=value). Load the file at startup. Every value has a default.
 3. **Claude helpers extracted** — `extract_claude_text()` and `build_claude_cmd()` move from metrics.sh to a new `lib/claude.sh` shared utility. Every module that spawns an agent uses it.
-4. **Claude invocation abstracted** — The `claude1`/`claude2` wrappers are removed. The config sets the command and optional per-role config directories.
+4. **Claude command configuration** — Remove the `claude1`/`claude2` wrappers. The config sets the command and can specify a config directory for each role.
 5. **State directory renamed** — `.pr-pipeline/` → `.autopilot/`.
 6. **Branch prefix configurable** — `pr-pipeline/task-N` → `${AUTOPILOT_BRANCH_PREFIX}/task-N` (default: `autopilot`). Updated in all 4+ files that reference it.
-7. **PAUSE mechanism preserved** — `touch .autopilot/PAUSE` stops the pipeline without editing crontab. Documented in getting-started and config docs.
+7. **PAUSE mechanism preserved** — `touch .autopilot/PAUSE` stops the pipeline without editing crontab. The getting-started and config docs describe this command.
 8. **Makefile added** — Provides `make test` (runs bats), `make lint` (shellcheck), `make install`. With it, the test gate can detect and run the tests during the dogfood run.
 9. **Git operations offloaded** — The pipeline, not the coder agent, creates branches, commits and PRs through `lib/git-ops.sh`. PR title extraction searches the whole output for TITLE: and falls back to the oldest commit.
 10. **Session pre-warming** — `lib/session-cache.sh` pre-warms Claude sessions with project context using content-hash memoization, reducing cold-start time.
 11. **Coder hooks** — `lib/hooks.sh` installs lint/test Stop hooks on the coder agent to validate its edits as it works. The hooks are installed before the agent is spawned and removed afterwards.
-12. **Background test gate** — The test gate runs in a detached git worktree in parallel with the reviewer. It uses Stop hook SHA flags to skip redundant re-runs.
-13. **Clean review skip** — When all reviewers return "no issues", the pipeline skips the fixer and transitions directly from reviewed→fixed, saving a full agent cycle.
+12. **Background test gate** — The test gate runs in a detached Git worktree in parallel with the reviewer. It uses Stop hook SHA flags to skip redundant test runs.
+13. **Skip the fixer after a clean review** — When all reviewers return "no issues", the pipeline skips the fixer and moves directly from reviewed to fixed. This saves a full agent cycle.
 14. **Progressive commits** — The coder is told to commit as it works, not in one batch at the end. This gives a cleaner git history and makes partial progress recoverable.
 15. **Design coherence reviewer** — 5th reviewer persona that catches contract drift, dead parameters, broken math at boundaries, and validation gaps the other 4 miss.
 
@@ -223,26 +223,26 @@ AUTOPILOT_TIMEOUT_CODEX=450                        # Codex review timeout
 
 ### Config Loading (lib/config.sh)
 
-1. Snapshot all existing `AUTOPILOT_*` environment variables
+1. Save the current values of all existing `AUTOPILOT_*` environment variables
 2. Set all `AUTOPILOT_*` variables to built-in defaults
-3. Parse `autopilot.conf` in project root if it exists — line-by-line, only `AUTOPILOT_*=value` assignments (no `source`, no arbitrary code)
+3. If `autopilot.conf` exists in the project root, parse it line by line. Accept only `AUTOPILOT_*=value` assignments. Do not use `source` or run arbitrary code.
 4. Parse `.autopilot/config.conf` if it exists (overrides project root)
-5. Restore snapshotted env vars (env always wins over file values)
-6. Log effective config with sources at startup (first dispatcher tick)
+5. Restore the saved environment variables so their values always override file values.
+6. Log the effective config and the source of each value at startup, on the first dispatcher tick.
 
-This gives the precedence CLI flag > env var > config file > built-in default. Config files use plain `KEY=VALUE` syntax, not `KEY="${KEY:-value}"`, because the snapshot and restore steps already enforce the precedence.
+The order of precedence is CLI flag > environment variable > config file > built-in default. Saving and restoring the environment variables enforces this order, so config files use plain `KEY=VALUE` syntax instead of `KEY="${KEY:-value}"`.
 
 ### Permission Model
 
-By default, `AUTOPILOT_CLAUDE_FLAGS` is empty, so Claude runs in its normal interactive mode and prompts for permissions. That **fails in unattended cron runs**, because there is no terminal to approve tool calls. For unattended operation, users must set `AUTOPILOT_CLAUDE_FLAGS="--dangerously-skip-permissions"` explicitly. The empty default is deliberate: skipping permission prompts is a security tradeoff, so the user must opt in.
+By default, `AUTOPILOT_CLAUDE_FLAGS` is empty, so Claude runs in its normal interactive mode and prompts for permissions. This mode **fails in unattended cron runs** because there is no terminal to approve tool calls. For unattended operation, users must explicitly set `AUTOPILOT_CLAUDE_FLAGS="--dangerously-skip-permissions"`. The default requires users to opt in because skipping permission prompts is a security tradeoff.
 
-**Early detection:** At startup the dispatcher checks `[[ -t 0 ]]` (stdin is a TTY). When it runs non-interactively (cron) and `AUTOPILOT_CLAUDE_FLAGS` does not contain `--dangerously-skip-permissions`, it logs a `CRITICAL` warning and exits at once. Without this check, Claude would wait 45 minutes for a permission approval.
+**Early detection:** At startup, the dispatcher uses `[[ -t 0 ]]` to check whether stdin is a TTY. If the dispatcher runs non-interactively (cron) and `AUTOPILOT_CLAUDE_FLAGS` lacks `--dangerously-skip-permissions`, the dispatcher logs a `CRITICAL` warning and exits immediately. Without this check, Claude would wait 45 minutes for permission approval.
 
 ### Single-Account vs Multi-Account Mode
 
-- If `AUTOPILOT_CODER_CONFIG_DIR` and `AUTOPILOT_REVIEWER_CONFIG_DIR` are both empty → single account, `claude` command used directly
+- If `AUTOPILOT_CODER_CONFIG_DIR` and `AUTOPILOT_REVIEWER_CONFIG_DIR` are both empty, the pipeline uses a single account and calls `claude` directly.
 - If set → wraps Claude invocations with `CLAUDE_CONFIG_DIR=<dir>` per role
-- This replaces the `claude1`/`claude2` wrapper pattern entirely
+- This configuration replaces the `claude1`/`claude2` wrappers entirely.
 
 ---
 
@@ -263,26 +263,26 @@ pending → implementing → test_fixing ─┐
                └──→ test_fixing (post-PR test failure)
 ```
 
-Additional transitions support error recovery: `fixed → reviewed` (merge conflicts), `fixed → test_fixing` (post-fix test regression), and `fixed → pending` (full restart).
+The state machine uses `fixed → reviewed` for merge conflicts, `fixed → test_fixing` for test regressions after a fix, and `fixed → pending` for a full restart.
 
 - **pending**: Read next task, run preflight, spawn coder. The pipeline, not the coder, does the git operations (branch creation, commits, PR) through `lib/git-ops.sh`
-- **implementing**: Coder running in background with lint/test Stop hooks installed. On completion, run test gate (in parallel with reviewer via detached worktree). If tests pass → pr_open. If tests fail → test_fixing. If no PR detected → back to pending (retry)
-- **test_fixing**: Test gate failed on the coder's PR. Re-run tests first (a change on main may have fixed the failure). If they still fail, spawn the test fixer agent (up to `MAX_TEST_FIX_RETRIES=3`). On pass → pr_open. When the attempts run out → run_diagnosis() then pending (fresh coder, increment retry)
+- **implementing**: The coder runs in the background with lint and test Stop hooks installed. When the coder finishes, run the test gate in a detached worktree in parallel with the reviewer. If tests pass, move to pr_open. If tests fail, move to test_fixing. If no PR is detected, return to pending to retry.
+- **test_fixing**: The test gate failed on the coder's PR. Re-run the tests first because a change on main may have fixed the failure. If tests still fail, spawn the test fixer agent up to `MAX_TEST_FIX_RETRIES=3` times. If tests pass, move to pr_open. If all attempts fail, call run_diagnosis(), then return to pending with a new coder and increment the retry count.
 - **pr_open**: Waiting for review. The reviewer cron detects this state and spawns the configured reviewers in parallel (`AUTOPILOT_REVIEWERS`, default: all 5)
-- **reviewed**: Review comments posted. If all reviewers returned "no issues" → skip fixer, transition directly to fixed. Otherwise spawn fixer (with coder hooks installed)
+- **reviewed**: Review comments have been posted. If all reviewers returned "no issues", skip the fixer and move directly to fixed. Otherwise, spawn the fixer with the coder hooks installed.
 - **fixing**: Fixer running. On completion, verify that the fixer pushed (SHA check), then run tests → fixed (or retry)
-- **fixed**: Tests pass after fix. Spawn merger for final review
+- **fixed**: Tests pass after the fix. Spawn the merger for final review.
 - **merging**: Merger running. APPROVE → squash-merge → merged. REJECT → back to reviewed, with diagnosis hints for the next fixer. Crash recovery: if the merger process died (stale lock, no result), return to pending and increment the retry count
-- **merged**: Record metrics, generate summary (in background), advance task counter → pending (next task)
-- **completed**: All tasks done — resumes automatically if new tasks are appended to the task file (`completed → pending`)
+- **merged**: Record metrics, generate the summary in the background, and advance the task counter. Return to pending for the next task.
+- **completed**: All tasks are complete. The pipeline resumes automatically when new tasks are appended to the task file (`completed → pending`).
 
 ### PAUSE Mechanism
 
 Two pause modes:
-- **Soft pause** (`touch .autopilot/PAUSE`): Empty file — finish current phase, then stop
-- **Hard pause** (`echo "reason" > .autopilot/PAUSE`): Non-empty file — exit immediately on next tick
+- **Soft pause** (`touch .autopilot/PAUSE`): If the file is empty, the pipeline finishes the current phase and then stops.
+- **Hard pause** (`echo "reason" > .autopilot/PAUSE`): If the file is non-empty, the pipeline exits immediately on the next tick.
 
-Both the dispatcher and the reviewer check for this file at startup, so pausing needs no crontab edit. Remove the file or run `autopilot-start` to resume.
+The dispatcher and the reviewer both check for this file at startup, so you can pause the pipeline without editing crontab. Remove the file or run `autopilot-start` to resume.
 
 ### Claude Session Isolation
 
@@ -295,18 +295,18 @@ Every agent spawn runs `unset CLAUDECODE` before launching Claude, to prevent se
 Currently `reviewer-cron.sh` calls `pr-review/review.sh` (~650 lines across 7 files). Autopilot moves this code into `lib/reviewer.sh`, built in two tasks to keep each task small:
 
 ### Core Review Logic (Task 9)
-- Fetch PR diff via `gh pr diff` with metadata header
+- Fetch the PR diff with a metadata header using `gh pr diff`
 - Guard against oversized diffs (`AUTOPILOT_MAX_DIFF_BYTES`)
-- For each configured reviewer persona, spawn Claude with the persona prompt and pipe the diff through stdin (needed for large diffs that exceed `ARG_MAX`)
+- For each configured reviewer persona, spawn Claude with the persona prompt. Pipe the diff through stdin because large diffs can exceed `ARG_MAX`.
 - Run reviewers in parallel (background processes with `wait`)
-- Collect results, track successes/failures
+- Collect results and track successes and failures
 
 ### Comment Posting & Dedup (Task 10)
-- Format review comments with reviewer display name and SHA tag
+- Include the reviewer's display name and a SHA tag in each review comment
 - Post comments via `gh pr comment`
 - Track reviewed SHAs in `.autopilot/reviewed.json` to prevent re-reviewing unchanged code
-- Skip posting if reviewer response is the standard "no issues" sentinel
-- Update pipeline state to `reviewed` after all reviewers complete
+- Skip posting if the reviewer returns the standard "no issues" sentinel
+- Set the pipeline state to `reviewed` after all reviewers finish
 
 ### Reviewer Personas
 The persona files (`general.md`, `security.md`, `performance.md`, `dry.md`, `design.md`) move into the autopilot repo under `reviewers/`. The design reviewer catches semantic/design coherence issues the other 4 miss: contract drift between docs and code, dead parameters, broken math at boundaries, and validation gaps. Users can add a custom persona by adding a `.md` file to this directory and its name to `AUTOPILOT_REVIEWERS`.
@@ -327,7 +327,7 @@ cd ~/.autopilot && make install
 
 `make install` does:
 - Verify dependencies (`claude`, `gh`, `jq`, `git`, `timeout`)
-- Symlink all `autopilot-*` binaries to `~/.local/bin/` (or `PREFIX=` override)
+- Symlink all `autopilot-*` binaries to `~/.local/bin/` unless `PREFIX=` specifies another location
 - Print setup instructions
 
 ### Project Setup
@@ -360,7 +360,7 @@ If a project has:
 - `gh` authenticated
 - A GitHub remote
 
-Then `autopilot-dispatch /path/to/project` runs with no config file. Claude will prompt for permissions unless `AUTOPILOT_CLAUDE_FLAGS` is set.
+With these prerequisites, `autopilot-dispatch /path/to/project` runs without a config file. Claude prompts for permissions unless `AUTOPILOT_CLAUDE_FLAGS` is set.
 
 ---
 
@@ -368,25 +368,25 @@ Then `autopilot-dispatch /path/to/project` runs with no config file. Claude will
 
 ### Shell Tests (bats-core)
 
-`bats-core` is a dev dependency. Install it with `brew install bats-core` or `npm install -g bats`. Tests live in `tests/` and run with `make test`.
+`bats-core` is a development dependency. Install it with `brew install bats-core` or `npm install -g bats`. Run the tests in `tests/` with `make test`.
 
 Test the pure-logic functions that don't require Claude or GitHub. The current pipeline has 102 tests across 11 bats files (1,258 lines):
 
-- **Background test gate** (`test_bg_testgate.bats`): Detached worktree creation, venv detection, test command construction
+- **Background test gate** (`test_bg_testgate.bats`): Tests how the gate creates a detached worktree, detects a venv, and builds the test command.
 - **Session cache** (`test_session_cache.bats`): Content-hash memoization, cache invalidation, prewarm prompt construction
-- **Stop hooks** (`test_stop_hook.bats`): Two-phase pytest (--lf then --ff), SHA flag writes, test gate skipping
-- **Test gate** (`test_testgate.bats`): Framework auto-detect (pytest, npm, bats), no-cov override, command allowlist
-- **PR title extraction** (`test_pr_title.bats`): TITLE: prefix search, preamble skipping, quote stripping, git log fallback
-- **Finalize race** (`test_finalize_race.bats`): Lock-based guard against concurrent finalization
-- **Diagnosis hints** (`test_diagnosis_hints.bats`): Hint extraction from merger rejection, hint injection into fixer prompt
-- **Clean review skip** (`test_reviews_clean.bats`): Detecting all-clean reviews, reviewed→fixed skip logic
-- **Merger verdict** (`test_merger_verdict.bats`): APPROVE/REJECT parsing, substring matching edge cases
+- **Stop hooks** (`test_stop_hook.bats`): Tests how the hooks run pytest in two phases (--lf then --ff), write SHA flags, and skip the test gate.
+- **Test gate** (`test_testgate.bats`): Tests automatic detection of pytest, npm, and bats, the no-cov override, and the command allowlist.
+- **PR title extraction** (`test_pr_title.bats`): Tests how the extractor finds the TITLE: prefix, skips the preamble, strips quotes, and falls back to git log.
+- **Finalize race** (`test_finalize_race.bats`): Tests whether the lock prevents concurrent finalization.
+- **Diagnosis hints** (`test_diagnosis_hints.bats`): Tests how the pipeline extracts hints from a merger rejection and adds them to the fixer prompt.
+- **Clean review skip** (`test_reviews_clean.bats`): Tests whether the pipeline skips the fixer and moves from reviewed to fixed when all reviewers report no issues.
+- **Merger verdict** (`test_merger_verdict.bats`): Tests how the parser recognizes APPROVE and REJECT, including edge cases where they appear as substrings.
 - **Portable realpath** (`test_portable_realpath.bats`): macOS-compatible realpath shim
-- **Claude settings** (`test_claude_settings.bats`): Max output token configuration
+- **Claude settings** (`test_claude_settings.bats`): Tests how Claude's maximum output token count is configured.
 
 ### The Dogfood Test
 
-The integration test is the existing `pr-pipeline` building autopilot from an implementation guide. If the result is a working pipeline, autopilot works.
+The integration test uses the existing `pr-pipeline` to build autopilot from an implementation guide. The test passes if the resulting pipeline works.
 
 ---
 
@@ -402,7 +402,7 @@ The integration test is the existing `pr-pipeline` building autopilot from an im
 ### docs/getting-started.md
 - Prerequisites
 - Installation
-- First project walkthrough (with a toy 3-task project)
+- First project walkthrough using a sample project with 3 tasks
 - Pausing and resuming
 - Troubleshooting
 
@@ -416,12 +416,12 @@ The integration test is the existing `pr-pipeline` building autopilot from an im
 ### docs/task-format.md
 - Supported formats with examples
 - How to write effective task descriptions
-- Context files usage
-- Tips for task granularity
+- How to use context files
+- How to choose the size of each task
 
 ### docs/architecture.md
 - State machine details
-- Lock/concurrency model
+- Locking and concurrency model
 - Metrics and logging
 - How prompts and reviewer personas work
 
@@ -429,9 +429,9 @@ The integration test is the existing `pr-pipeline` building autopilot from an im
 
 ## 10. Implementation Task List
 
-The pipeline runs these tasks in order. Each task produces a working, testable commit. Where the order matters, the dependency is noted.
+The pipeline runs these tasks in order. Each task produces a working, testable commit. The task descriptions identify dependencies where order matters.
 
-**Convention:** Every module that calls the `gh` API should use `AUTOPILOT_TIMEOUT_GH` as its timeout. It is currently used in fixer, testgate, merger, metrics, postfix and spec-review.
+**Convention:** Every module that calls the `gh` API should use `AUTOPILOT_TIMEOUT_GH` as its timeout. Currently, fixer, testgate, merger, metrics, postfix and spec-review use this setting.
 
 ### Task 1: Project scaffold and Makefile
 Set up repository structure with README.md (stub), CLAUDE.md (project conventions), .gitignore, Makefile (with `test`, `lint`, `install` targets), empty directories (bin/, lib/, prompts/, reviewers/, examples/, docs/, tests/). The Makefile should run `bats tests/` for `make test` so the test gate works from the first task onward. Include a trivial `tests/test_smoke.bats` that passes.
@@ -522,10 +522,10 @@ The pipeline cannot run until these files exist, and they must be committed by h
 1. Create the GitHub repo at https://github.com/diziet/autopilot
 2. Clone it locally
 3. Commit initial files:
-   - `CLAUDE.md` — project conventions (required by preflight)
+   - `CLAUDE.md` — Preflight requires this file, which describes the project conventions.
    - `.gitignore` — includes `.autopilot/`, `.pr-pipeline/`
-   - `tasks.md` — the implementation guide (task list above, formatted for the pipeline)
-   - `.pr-pipeline/context-files` — paths to this plan document, as a reference for the coder. The existing pr-pipeline reads context file paths from this file; autopilot will use the `AUTOPILOT_CONTEXT_FILES` setting instead
+   - `tasks.md` — Format the task list above as an implementation guide for the pipeline.
+   - `.pr-pipeline/context-files` — List the paths to this plan so the coder can use it as a reference. The existing pr-pipeline reads context file paths from this file. Autopilot will read them from `AUTOPILOT_CONTEXT_FILES` instead.
 4. Push to GitHub
 
 ### Pipeline Builds Autopilot
@@ -544,7 +544,7 @@ The **existing pr-pipeline** (from devops) builds the autopilot repo. Autopilot 
 * * * * * sleep 45 && .../reviewer-cron.sh /path/to/autopilot 2
 ```
 
-Both pipelines share the same pipeline scripts (from devops) but have independent state (`.pr-pipeline/` in each project). Per-project locks prevent interference. Quick guards ensure idle ticks exit in <10ms (pure filesystem checks, no git pull or lib sourcing).
+Both pipelines use the same scripts from devops. Each project stores its own state in `.pr-pipeline/` and uses separate locks to prevent interference. On idle ticks, the initial checks access only the filesystem and exit in <10ms. They skip git pull and do not source any libraries.
 
 ### Concurrent Pipeline Considerations
 
@@ -552,7 +552,7 @@ Two pipeline instances will compete for Claude API capacity. Each cron tick spaw
 
 ### After All Tasks Complete
 
-1. Verify autopilot works: run `autopilot-dispatch` manually against a toy project
+1. Run `autopilot-dispatch` manually against a toy project to verify that Autopilot works
 2. Switch cron jobs from devops pr-pipeline to autopilot's own `bin/autopilot-dispatch`
 3. Autopilot is now self-hosting
 
@@ -560,18 +560,18 @@ Two pipeline instances will compete for Claude API capacity. Each cron tick spaw
 
 ## 12. Decisions Made
 
-These were open questions, now resolved:
+The following decisions resolve the open questions.
 
-1. **Config format** → `autopilot.conf` (parsed `KEY=VALUE` file). It is parsed line by line and never `source`d, so it cannot run arbitrary code. YAML was rejected because `yq` has differing Go and Python variants and YAML parsing in bash is fragile.
-2. **Testing framework** → bats-core. Standard for bash projects, available via brew/npm. `Makefile` provides `make test` target so the test gate works from Task 1. Test suite has grown to 70 test files.
+1. **Config format** → `autopilot.conf` uses `KEY=VALUE` syntax. Autopilot parses the file line by line and never runs `source` on it, so the file cannot run arbitrary code. We rejected YAML because the Go and Python versions of `yq` differ and parsing YAML in bash is fragile.
+2. **Testing framework** → bats-core is standard for bash projects and available through brew or npm. The `Makefile` provides a `make test` target so the test gate works from Task 1. The suite has grown to 70 test files.
 3. **Reviewer inlining** → Yes, fully inlined. Split into two tasks (core, then posting and dedup) to keep each task small. Standalone `autopilot-review PR_NUMBER` preserved for ad-hoc use.
 4. **`extract_claude_text` location** → New `lib/claude.sh` shared utility (Task 5). Resolves the ordering dependency between metrics.sh and merger.sh.
 5. **Task parsing** → Extracted alongside lock management in Task 4 (split from state.sh to keep the task small).
 6. **Self-update** → Optional `git pull` of autopilot install dir. ~~Off by default. Users update manually.~~ Corrected 2026-09-23: Task 166 (#195, 2026-03-20) turned it on by default. `check_self_update` in `lib/self_update.sh` fast-forwards the install dir to `origin/main` at most once every `AUTOPILOT_SELF_UPDATE_INTERVAL` seconds (default <!-- fact:self-update-interval -->300<!-- /fact -->), when that checkout is on `main` with no local changes; 0 turns it off.
-7. **Concurrent pipelines** → No throttling needed. Each pipeline runs one agent at a time, so at most 2 Claude processes run at once. A cron offset is available if needed.
+7. **Concurrent pipelines** → The pipelines need no throttling. Each pipeline runs one agent at a time, so at most 2 Claude processes run at once. You can offset the cron schedules if needed.
 8. **Git operations offload** → The pipeline, not the coder, creates branches, commits and PRs (Task 7). This gives a cleaner git history and makes partial progress recoverable.
 9. **Coder hooks** → Lint/test Stop hooks validate the agent's edits as it works (Task 8). They are installed before the agent is spawned and removed afterwards. They catch errors while the agent edits, not after the full agent run.
-10. **Background test gate** → Test gate runs in a detached worktree in parallel with the reviewer (Task 9). Stop hook SHA flags skip redundant re-runs. Saves ~3 min per task.
-11. **Clean review skip** → When all 5 reviewers return "no issues", skip the fixer entirely (reviewed→fixed). Saves a full agent cycle (~15 min) on clean PRs.
+10. **Background test gate** → The test gate runs in a detached worktree in parallel with the reviewer (Task 9). Stop hook SHA flags prevent redundant test runs. These changes save ~3 min per task.
+11. **Clean review skip** → When all 5 reviewers return "no issues", the pipeline skips the fixer (reviewed→fixed). This saves a full agent cycle (~15 min) on clean PRs.
 12. **Design coherence reviewer** → 5th reviewer persona added after finding that the original 4 (general, dry, performance, security) missed semantic/intent issues on PR #80. Catches contract drift, dead parameters, broken math at boundaries.
 13. **GitHub repo** → https://github.com/diziet/autopilot

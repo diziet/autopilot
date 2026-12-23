@@ -19,9 +19,9 @@ When `AUTOPILOT_TEST_CMD` is empty (the default), Autopilot checks the project d
 | 9 | **Maven** | `pom.xml` exists | `mvn test` |
 | 10 | **make test** | `Makefile` exists with a `test:` target | `make test` |
 
-**Only the first match runs.** If a project has both `conftest.py` and a `package.json` with a test script, Autopilot runs pytest. It skips the remaining checks after the first match.
+**Autopilot stops checking after the first match.** If a project has both `conftest.py` and a `package.json` with a test script, Autopilot runs only pytest.
 
-**Coverage disabled.** Auto-detected pytest runs with `-p no:cov`, which skips the coverage plugin's overhead during pipeline runs. To collect coverage, set `AUTOPILOT_TEST_CMD` yourself.
+**Coverage disabled.** When Autopilot detects pytest, it runs pytest with `-p no:cov` to avoid the coverage plugin's overhead during pipeline runs. To collect coverage, set `AUTOPILOT_TEST_CMD` yourself.
 
 If none of the checks match, the test gate reports "no test command detected" and the pipeline continues without running tests.
 
@@ -29,7 +29,7 @@ If none of the checks match, the test gate reports "no test command detected" an
 
 ## Auto-Detected Lint Commands
 
-Autopilot auto-detects the lint tool by checking for project files in this order:
+Autopilot checks for project files in this order to identify the lint tool:
 
 | Priority | Tool | Detection Logic | Command Run |
 |----------|------|-----------------|-------------|
@@ -41,9 +41,9 @@ Autopilot auto-detects the lint tool by checking for project files in this order
 | 6 | **RuboCop** | `.rubocop.yml` exists | `bundle exec rubocop` |
 | 7 | **make lint** | `Makefile` exists with a `lint:` target | `make lint` |
 
-If none of the checks match, the lint hook is a **no-op**: it runs `true`, which succeeds silently without linting anything.
+If none of the checks match, the lint hook is a **no-op**. It runs `true`, which succeeds silently without linting any files.
 
-There is no `AUTOPILOT_LINT_CMD` config variable. To use a custom lint command, add a `lint:` target to your Makefile (which is detected at priority 7):
+There is no `AUTOPILOT_LINT_CMD` config variable. To use a custom lint command, add a `lint:` target to your Makefile. Autopilot checks for this target at priority 7.
 
 ```makefile
 lint:
@@ -56,7 +56,7 @@ lint:
 
 ## Manual Configuration for Unsupported Languages
 
-For languages and frameworks not auto-detected, set `AUTOPILOT_TEST_CMD` in `autopilot.conf`:
+If Autopilot does not detect your language or framework, set `AUTOPILOT_TEST_CMD` in `autopilot.conf`.
 
 | Language | Framework | Example `AUTOPILOT_TEST_CMD` |
 |----------|-----------|------------------------------|
@@ -127,20 +127,20 @@ Autopilot parses test output into summaries (pass and fail counts, duration) for
 | **Cargo test** | Rust | `test result: ok/FAILED. N passed; M failed` summary |
 | **JUnit/Maven** | Gradle, Maven | `Tests run: N, Failures: M, Errors: E` summary |
 
-**TAP parsing** counts `ok` lines as passes and `not ok` lines as failures. It works with any tool that writes TAP, not only bats.
+**TAP parsing** counts `ok` lines as passes and `not ok` lines as failures. It works with any tool that writes TAP, including bats.
 
-**pytest parsing** extracts passed, failed, and error counts from the summary line. Errors are counted as failures.
+**pytest parsing** extracts passed, failed, and error counts from the summary line. Autopilot counts errors as failures.
 
-**Framework detection:** for an auto-detected test command, Autopilot picks the parser from the command name (e.g., `cargo test` → Cargo parser). For a custom `AUTOPILOT_TEST_CMD`, it tries each parser in turn and uses the first that matches.
+**Framework detection:** When Autopilot detects the test command automatically, it selects the parser by command name (e.g., `cargo test` → Cargo parser). For a custom `AUTOPILOT_TEST_CMD`, it tries each parser in turn and uses the first that matches.
 
 ### Unrecognized Formats
 
-For test output that doesn't match any recognized format, Autopilot:
+If Autopilot does not recognize the test output format, it:
 
-- Still decides **pass vs. fail** from the command's exit code (0 = pass, non-zero = fail)
-- Puts the last lines of raw test output in PR comments; `AUTOPILOT_TEST_OUTPUT_TAIL` sets how many (default: 80 lines)
-- Shows a `"Tests: completed (no structured output detected)"` message instead of pass/fail counts
-- Includes test output in fixer prompts (up to `AUTOPILOT_MAX_TEST_OUTPUT` lines, default: 500), so the fixer sees what failed
+- Determines **pass vs. fail** from the command's exit code (0 = pass, non-zero = fail)
+- Includes the last lines of raw test output in PR comments. `AUTOPILOT_TEST_OUTPUT_TAIL` sets the number of lines (default: 80 lines)
+- Shows `"Tests: completed (no structured output detected)"` instead of pass/fail counts
+- Includes up to `AUTOPILOT_MAX_TEST_OUTPUT` lines of test output in fixer prompts (default: 500) so the fixer can see what failed
 
 ### Timeout Detection
 
@@ -158,6 +158,6 @@ If a test command exceeds its timeout, Autopilot reports the timeout regardless 
 | `AUTOPILOT_TEST_OUTPUT_TAIL` | `80` | Lines of test output in PR comments |
 | `AUTOPILOT_MAX_TEST_OUTPUT` | `500` | Lines of test output in fixer/test-fixer prompts |
 
-`AUTOPILOT_TEST_TIMEOUT` and `AUTOPILOT_TIMEOUT_TEST_GATE` limit different steps. `TEST_TIMEOUT` limits the test command in the coder's Stop hooks, which run often during editing. `TIMEOUT_TEST_GATE` limits the whole test gate phase: setup, test execution, and result parsing. When both are at the default of 300s, the gate-level timeout takes precedence: if setup and parsing push the gate past its limit, the per-test timeout message may not appear. To get the per-test timeout message, set `TIMEOUT_TEST_GATE` higher than `TEST_TIMEOUT`.
+`AUTOPILOT_TEST_TIMEOUT` and `AUTOPILOT_TIMEOUT_TEST_GATE` limit different steps. `TEST_TIMEOUT` limits the test command in the coder's Stop hooks, which run often during editing. `TIMEOUT_TEST_GATE` limits the entire test gate phase, including setup, test execution, and result parsing. When both limits use the default of 300s, the gate timeout takes precedence. If setup and parsing cause the gate to exceed its limit, the per-test timeout message may not appear. To get the per-test timeout message, set `TIMEOUT_TEST_GATE` higher than `TEST_TIMEOUT`.
 
 See [Configuration Reference](configuration.md) for the full list of variables.
