@@ -3,14 +3,14 @@
 # Each parser extracts "total passed failed" from a framework's output format.
 # Duration parsers extract elapsed seconds as an integer.
 
-# Guard against double-sourcing.
+# Prevent the shell from sourcing this file twice.
 [[ -n "${_AUTOPILOT_TEST_PARSERS_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_TEST_PARSERS_LOADED=1
 
 # --- TAP / Bats ---
 
-# Parse bats TAP output. Counts "ok" and "not ok" lines.
-# Echoes "total passed failed" or empty string if no TAP lines found.
+# Count "ok" and "not ok" lines in bats TAP output.
+# Print "total passed failed". If no TAP lines match, print nothing.
 _parse_bats_tap() {
   local output="$1"
   local ok_count=0
@@ -35,8 +35,8 @@ _parse_bats_tap() {
 
 # --- Pytest ---
 
-# Parse pytest summary line (e.g., "=== 5 passed, 2 failed in 3.21s ===").
-# Echoes "total passed failed" or empty string if no pytest summary found.
+# Parse the pytest summary line (e.g., "=== 5 passed, 2 failed in 3.21s ===").
+# Print "total passed failed". If no pytest summary is found, print nothing.
 _parse_pytest() {
   local output="$1"
   local passed=0
@@ -146,7 +146,7 @@ _parse_rspec_duration() {
 
 # --- Go test ---
 
-# Parse Go test summary. Counts "ok" and "FAIL" package lines.
+# Count "ok" and "FAIL" package lines in the Go test summary.
 _parse_go_test() {
   local output="$1"
   local ok_count=0
@@ -169,8 +169,8 @@ _parse_go_test() {
   fi
 }
 
-# Parse Go test duration from package result lines.
-# Accumulates float sum across packages, then rounds once at the end.
+# Extract Go test durations from package result lines.
+# Add the durations as floating-point numbers and round the total once.
 _parse_go_test_duration() {
   local output="$1"
   local found=false
