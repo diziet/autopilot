@@ -2,12 +2,12 @@
 # Live test validation and report generation for Autopilot.
 # Checks pipeline outputs and produces a pass/fail report.
 
-# Guard against double-sourcing.
+# Skip this file if the shell has already sourced it.
 [[ -n "${_AUTOPILOT_LIVE_TEST_REPORT_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_LIVE_TEST_REPORT_LOADED=1
 
 # Validate live test results and generate a report.
-# Returns: 0=all pass, 1=some failed, 2=timeout, 3=setup failed.
+# Return 0 if all tests pass, 1 if any fail, 2 on timeout, or 3 if setup fails.
 validate_live_test() {
   local run_dir="$1"
   local repo_dir="$2"
@@ -29,7 +29,7 @@ validate_live_test() {
   end_time="$(date +%s)"
   duration_str="$(_format_duration "$start_time" "$end_time")"
 
-  # Determine final result based on exit code and task status.
+  # Determine the final result from the exit code and task status.
   local result_code result_label
   result_code="$(_determine_result "$exit_code" "$merged_count" "$total_tasks")"
   result_label="$(_result_label "$result_code" "$merged_count" "$total_tasks")"
@@ -43,7 +43,7 @@ validate_live_test() {
   return "$result_code"
 }
 
-# Count tasks from a tasks.md file.
+# Count tasks in tasks.md.
 _count_report_tasks() {
   local tasks_file="$1"
   [[ -f "$tasks_file" ]] || { echo 0; return 0; }
@@ -52,7 +52,7 @@ _count_report_tasks() {
   echo "${count:-0}"
 }
 
-# Count merged rows in metrics.csv (skips header).
+# Skip the header and count rows marked merged in metrics.csv.
 _count_merged() {
   local metrics_file="$1"
   [[ -f "$metrics_file" ]] || { echo 0; return 0; }
@@ -97,7 +97,7 @@ _sum_csv_column() {
   fi
 }
 
-# Read a file's content or return a default.
+# Read the file's contents. If the file is missing, return the default.
 _read_file_or_default() {
   local filepath="$1"
   local default="$2"
@@ -108,12 +108,12 @@ _read_file_or_default() {
   fi
 }
 
-# Format duration from start/end epoch seconds as "Xm Ys".
+# Format the time between two timestamps in epoch seconds as "Xm Ys".
 _format_duration() {
   local start="$1"
   local end="$2"
 
-  # Guard against missing or invalid timing data.
+  # Print "unknown" if the timing data is missing or invalid.
   if [[ "$start" -le 0 ]] || [[ "$end" -lt "$start" ]]; then
     echo "unknown"
     return 0
@@ -125,13 +125,13 @@ _format_duration() {
   echo "${minutes}m ${seconds}s"
 }
 
-# Determine result exit code.
+# Determine the exit code for the live test result.
 _determine_result() {
   local loop_exit="$1"
   local merged="$2"
   local total="$3"
 
-  # Setup failure or timeout propagates directly.
+  # Print the loop's exit code unchanged if setup failed or the loop timed out.
   if [[ "$loop_exit" -eq 2 ]]; then
     echo 2
     return 0
@@ -164,7 +164,7 @@ _result_label() {
   esac
 }
 
-# Build a markdown table row for a single task.
+# Build a Markdown table row for one task.
 _task_row() {
   local task_num="$1"
   local metrics_file="$2"
@@ -180,7 +180,7 @@ _task_row() {
   echo "| ${task_num} | ${state:-unknown} | ${duration:-—} | \$${cost:-0.0000} | ${pr:+#}${pr:-—} |"
 }
 
-# Extract a field from metrics.csv for a given task (skips header).
+# Skip the header and extract the task's field from metrics.csv.
 _task_field() {
   local file="$1"
   local task_num="$2"
@@ -190,7 +190,7 @@ _task_field() {
     'NR > 1 && $1 == t {print $f}' "$file" | head -1
 }
 
-# Calculate total duration for a task from phase_timing.csv.
+# Calculate the task's total duration from phase_timing.csv.
 _task_duration() {
   local file="$1"
   local task_num="$2"
@@ -206,7 +206,7 @@ _task_duration() {
   fi
 }
 
-# Write the full markdown report. Derives file paths from run_dir/repo_dir.
+# Write the full Markdown report using file paths derived from run_dir and repo_dir.
 _write_report() {
   local run_dir="$1"
   local repo_dir="$2"

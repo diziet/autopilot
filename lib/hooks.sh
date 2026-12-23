@@ -3,7 +3,7 @@
 # Installs lint, test and push Stop hooks (`hooks.stop` in Claude's
 # settings.json) before the coder or fixer is spawned, and removes them after.
 
-# Guard against double-sourcing.
+# Skip this file if the shell has already sourced it.
 [[ -n "${_AUTOPILOT_HOOKS_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_HOOKS_LOADED=1
 
@@ -31,7 +31,7 @@ readonly HOOK_DESC_PUSH="autopilot-push-hook"
 # --- Settings File Resolution ---
 
 # Resolve the path to Claude's settings.json for hook installation.
-# Uses config_dir if provided, else CLAUDE_CONFIG_DIR, else $HOME/.claude.
+# Use the first nonempty value among config_dir, CLAUDE_CONFIG_DIR, and $HOME/.claude.
 resolve_settings_file() {
   local config_dir="${1:-}"
   local base_dir
@@ -49,7 +49,7 @@ resolve_settings_file() {
 
 # --- Settings.json Manipulation ---
 
-# Read the current settings.json, or return empty object if missing.
+# Read settings.json. If the file is missing, return an empty object.
 _read_settings() {
   local settings_file="$1"
 
@@ -60,7 +60,7 @@ _read_settings() {
   fi
 }
 
-# Write settings.json atomically (tmp + mv).
+# Write to a temporary file, then use mv to replace settings.json atomically.
 _write_settings() {
   local settings_file="$1"
   local content="$2"
@@ -88,8 +88,8 @@ _backup_settings() {
 
 # --- Hook Installation ---
 
-# Install lint, test, and push Stop hooks into Claude settings.json.
-# Backs up existing settings before modification.
+# Install the lint, test, and push Stop hooks in Claude's settings.json.
+# Back up the existing settings before changing them.
 install_hooks() {
   local project_dir="${1:-.}"
   local config_dir="${2:-}"
@@ -133,8 +133,8 @@ _build_lint_command() {
 }
 
 # Build the test command for hook installation.
-# Bats projects use the two-phase runner, which runs previously failed tests
-# first so a known failure is reported quickly.
+# For Bats projects, the two-phase runner runs previously failed tests first
+# so it can report known failures quickly.
 _build_test_command() {
   local project_dir="${1:-.}"
   local test_cmd="${AUTOPILOT_TEST_CMD:-}"
@@ -152,9 +152,9 @@ _build_test_command() {
   fi
 }
 
-# Build the push command for the Stop hook, which pushes new commits to the PR.
-# git's stderr goes to .autopilot/push_error.log; on failure the command prints
-# a notice and still exits 0.
+# Build the Stop hook command that pushes new commits to the PR.
+# Redirect git's stderr to .autopilot/push_error.log. If the push fails,
+# the command prints a notice and still exits with code 0.
 _build_push_command() {
   local project_dir="${1:-.}"
   local err_log="${project_dir}/.autopilot/push_error.log"
@@ -170,7 +170,7 @@ _resolve_twophase_script() {
   echo "${script_dir}/twophase.sh"
 }
 
-# Add hook entries to settings JSON via jq.
+# Use jq to add hook entries to the settings JSON.
 _add_hooks_to_settings() {
   local settings="$1"
   local lint_cmd="$2"
@@ -203,8 +203,8 @@ _add_hooks_to_settings() {
 
 # --- Hook Removal ---
 
-# Remove autopilot hooks from Claude settings.json.
-# Restores from backup if available, otherwise removes hook entries.
+# Remove autopilot hooks from Claude's settings.json.
+# Restore the backup if it exists. Otherwise, remove the hook entries.
 remove_hooks() {
   local project_dir="${1:-.}"
   local config_dir="${2:-}"
@@ -223,7 +223,7 @@ remove_hooks() {
     return 0
   fi
 
-  # No backup: filter out only the autopilot hook entries.
+  # If no backup exists, remove only the autopilot hook entries.
   local current_settings
   current_settings="$(_read_settings "$settings_file")"
 
@@ -236,7 +236,7 @@ remove_hooks() {
   fi
 }
 
-# Remove autopilot hook entries from settings JSON via jq.
+# Use jq to remove autopilot hook entries from the settings JSON.
 _remove_hooks_from_settings() {
   local settings="$1"
 
