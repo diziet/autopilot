@@ -97,8 +97,8 @@ DOCTOR_STATUS=0
 if [[ "$DOCTOR_STATUS" -ne 0 ]]; then
   echo ""
   # If scheduler check failed, offer to install it.
-  # Strip ANSI codes before grepping — temp file may contain escape sequences.
-  if sed 's/\x1b\[[0-9;]*m//g' "$DOCTOR_TMPFILE" | grep -qF '[FAIL] No scheduler found'; then
+  # Read all of sed's output so an early match cannot cause SIGPIPE under pipefail.
+  if sed 's/\x1b\[[0-9;]*m//g' "$DOCTOR_TMPFILE" | grep -F '[FAIL] No scheduler found' >/dev/null; then
     _offer_scheduler_install
   fi
   echo "Start aborted — fix the issues above and try again."
