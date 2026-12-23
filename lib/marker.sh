@@ -2,11 +2,11 @@
 # Marker-file helpers for timestamp-based throttling.
 # Shared by self_update.sh and worktree-cleanup.sh.
 
-# Guard against double-sourcing.
+# Skip initialization if this script has already been sourced.
 [[ -n "${_AUTOPILOT_MARKER_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_MARKER_LOADED=1
 
-# Read the Unix timestamp from a marker file, or 0 if missing/invalid.
+# Read the Unix timestamp from a marker file. Print 0 if the file is missing or the timestamp is invalid.
 read_marker_timestamp() {
   local marker_file="$1"
   if [[ -f "$marker_file" ]]; then

@@ -5,7 +5,7 @@
 # Before either, a closed PR is reopened and a draft is marked ready.
 # Split from lib/merger.sh to keep files under 400 lines.
 
-# Guard against double-sourcing.
+# Skip initialization if this script has already been sourced.
 [[ -n "${_AUTOPILOT_MERGE_PR_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_MERGE_PR_LOADED=1
 
@@ -23,9 +23,9 @@ source "${BASH_SOURCE[0]%/*}/make-merge.sh"
 
 # --- Merge Mode ---
 
-# Print the merge mode for a task: make-merge or squash.
-# In auto mode (the default) it is make-merge when dir's Makefile has a merge
-# rule that runs scripts/merge.py. load_config rejects any other mode value.
+# Print the task's merge mode, either make-merge or squash. The default is auto.
+# In auto mode, use make-merge if the Makefile in dir has a merge rule that runs
+# scripts/merge.py. Otherwise, use squash. load_config rejects other mode values.
 resolve_merge_mode() {
   local dir="$1"
   case "${AUTOPILOT_MERGE_MODE:-auto}" in
@@ -52,8 +52,8 @@ merge_task_pr() {
   local task_dir
   task_dir="$(resolve_task_dir "$project_dir" "$task_number")" || return 1
 
-  # Detect in the project dir when the task worktree is gone, so a missing
-  # worktree fails the merge instead of squash-merging past the repo's gate.
+  # If the task worktree is missing, check the project directory for the merge mode.
+  # This makes the merge fail instead of bypassing the repo's gate with a squash merge.
   local detect_dir="$task_dir"
   if [[ ! -d "$task_dir" ]]; then
     detect_dir="$project_dir"
@@ -81,7 +81,7 @@ merge_task_pr() {
 
 # --- Pre-Merge Checks ---
 
-# Ensure PR is open and not a draft before attempting merge; reopen if closed.
+# Before merging, reopen the PR if it is closed and mark it ready if it is a draft.
 _ensure_pr_open_for_merge() {
   local project_dir="$1"
   local pr_number="$2"
@@ -125,7 +125,7 @@ _ensure_pr_open_for_merge() {
     sleep 3
   fi
 
-  # Convert a draft PR to ready before the merge attempt.
+  # Mark a draft PR ready for review before attempting to merge it.
   if [[ "$is_draft" == "true" ]]; then
     log_msg "$project_dir" "WARNING" \
       "PR #${pr_number} is still a draft — converting to ready before merge"
