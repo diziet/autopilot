@@ -14,7 +14,7 @@ readonly PROJECT_DIR
 
 echo "Removing crontab entries for: ${PROJECT_DIR}"
 
-# Method 1: Try crontab replacement via pipe (with portable timeout).
+# Method 1: Pipe the replacement crontab to crontab - with a portable timeout.
 FILTERED="$(crontab -l 2>/dev/null | grep -Fv "$PROJECT_DIR" || true)"
 if ( echo "$FILTERED" | crontab - 2>/dev/null ) & CRONTAB_PID=$!; sleep 5; kill "$CRONTAB_PID" 2>/dev/null; then
   wait "$CRONTAB_PID" 2>/dev/null && {
