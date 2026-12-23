@@ -14,7 +14,7 @@ source "${BASH_SOURCE[0]%/*}/state.sh"
 # shellcheck source=lib/git-ops.sh
 source "${BASH_SOURCE[0]%/*}/git-ops.sh"
 
-# JSON schema file; its contents are passed to codex exec --output-schema.
+# Pass the contents of this JSON schema file to codex exec --output-schema.
 _CODEX_LIB_DIR="${BASH_SOURCE[0]%/*}"
 _CODEX_SCHEMA_FILE="${_CODEX_LIB_DIR}/../examples/codex-output-schema.json"
 
@@ -118,8 +118,8 @@ run_codex_review() {
 
 # --- Finding Extraction ---
 
-# Extract findings from Codex JSON output, filtered by confidence threshold.
-# Outputs tab-separated fields: title, body, file_path, line_start per line.
+# Filter findings in the Codex JSON output by confidence threshold.
+# Print one finding per line with tab-separated fields title, body, file_path, and line_start.
 extract_codex_findings() {
   local output_file="$1"
   local min_confidence="${AUTOPILOT_CODEX_MIN_CONFIDENCE:-0.7}"
@@ -134,7 +134,7 @@ extract_codex_findings() {
     "$output_file" 2>/dev/null
 }
 
-# Count the number of findings above the confidence threshold.
+# Count findings above the confidence threshold.
 count_codex_findings() {
   local output_file="$1"
 
