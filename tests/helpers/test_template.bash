@@ -178,6 +178,20 @@ _init_test_from_template_nogit() {
   # The default get_repo_slug mock works without a .git/ directory.
   get_repo_slug() { echo "testowner/testrepo"; }
   export -f get_repo_slug
+
+  # Empty gh responses leave mergeability unknown. Record the waits so tests run every
+  # retry without spending the full timeout. Preserve existing mocks and other callers.
+  if declare -F _poll_mergeability >/dev/null && ! declare -F sleep >/dev/null; then
+    # _poll_mergeability calls this mock and tracks time by adding the delays.
+    # shellcheck disable=SC2329
+    sleep() {
+      if [[ "${FUNCNAME[1]:-}" == _poll_mergeability ]]; then
+        printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/merge-poll-sleeps"
+      else
+        command sleep "$@"
+      fi
+    }
+  fi
 }
 
 # Copies the Git template repository to the test's project directory.
