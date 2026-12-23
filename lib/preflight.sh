@@ -3,7 +3,7 @@
 # Validates dependencies, git repo state, GitHub auth, tasks file,
 # CLAUDE.md, and non-interactive mode permission flags before pipeline starts.
 
-# Guard against double-sourcing.
+# Skip initialization if this file has already been sourced.
 [[ -n "${_AUTOPILOT_PREFLIGHT_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_PREFLIGHT_LOADED=1
 
@@ -44,8 +44,8 @@ _check_command() {
   command -v "$cmd" >/dev/null 2>&1
 }
 
-# Verify all required external dependencies are present.
-# Returns 0 if all found, 1 if any missing. Logs each missing dep.
+# Check all required external dependencies and log each missing dependency.
+# Return 0 if all are present. Return 1 if any are missing.
 check_dependencies() {
   local project_dir="${1:-.}"
   local claude_cmd="${AUTOPILOT_CLAUDE_CMD:-claude}"
@@ -58,7 +58,7 @@ check_dependencies() {
     missing=1
   fi
 
-  # Check standard deps.
+  # Check the standard dependencies.
   local dep
   for dep in $_PREFLIGHT_DEPS; do
     if ! _check_command "$dep"; then
@@ -73,7 +73,7 @@ check_dependencies() {
 
 # --- Git Checks ---
 
-# Verify the project directory is inside a git repository.
+# Verify that the project directory is inside a Git repository.
 check_git_repo() {
   local project_dir="${1:-.}"
 
@@ -84,7 +84,7 @@ check_git_repo() {
   fi
 }
 
-# Verify the git working tree is clean (no uncommitted changes).
+# Verify that the Git working tree has no uncommitted changes.
 check_clean_worktree() {
   local project_dir="${1:-.}"
 
@@ -103,7 +103,7 @@ check_clean_worktree() {
 
 # --- GitHub Auth ---
 
-# Verify gh CLI is authenticated.
+# Verify that the gh CLI is authenticated.
 check_gh_auth() {
   local project_dir="${1:-.}"
 
@@ -116,7 +116,7 @@ check_gh_auth() {
 
 # --- File Checks ---
 
-# Verify the tasks file exists (via detect_tasks_file).
+# Use detect_tasks_file to verify that the tasks file exists.
 check_tasks_file() {
   local project_dir="${1:-.}"
 
@@ -145,7 +145,7 @@ is_interactive() {
   [[ -t 0 ]]
 }
 
-# Verify permission flags when running non-interactively (cron/pipe).
+# Check permission flags when running non-interactively, such as under cron or in a pipe.
 check_noninteractive_permissions() {
   local project_dir="${1:-.}"
   local flags="${AUTOPILOT_CLAUDE_FLAGS:-}"
@@ -154,7 +154,7 @@ check_noninteractive_permissions() {
     return 0
   fi
 
-  # Non-interactive: require --dangerously-skip-permissions (whole-flag match).
+  # Non-interactive mode requires an exact match for the whole --dangerously-skip-permissions flag.
   if [[ " $flags " != *" --dangerously-skip-permissions "* ]]; then
     log_msg "$project_dir" "CRITICAL" \
       "Non-interactive mode detected but AUTOPILOT_CLAUDE_FLAGS lacks --dangerously-skip-permissions — Claude will hang waiting for permission approval. Set AUTOPILOT_CLAUDE_FLAGS=\"--dangerously-skip-permissions\" in autopilot.conf or environment."
@@ -167,7 +167,7 @@ check_noninteractive_permissions() {
 # Dependencies to validate in the launchd PATH.
 readonly _LAUNCHD_PATH_DEPS="claude gh jq git timeout"
 
-# Find launchd plist files whose WorkingDirectory matches the project dir.
+# Find launchd plist files whose WorkingDirectory matches the project directory.
 _find_project_plists() {
   local project_dir="$1"
   local launch_agents_dir="${HOME}/Library/LaunchAgents"
@@ -191,7 +191,7 @@ _extract_plist_working_dir() {
     "$plist_file"
 }
 
-# Extract the PATH environment variable value from a plist file.
+# Extract the value of the PATH environment variable from a plist file.
 _extract_plist_path() {
   local plist_file="$1"
   # Print the <string> value from the line after <key>PATH</key>. In the generated
@@ -200,7 +200,7 @@ _extract_plist_path() {
     "$plist_file"
 }
 
-# Check if a command binary exists under a colon-separated PATH string.
+# Check whether any directory in the colon-separated PATH contains the command executable.
 _command_in_path() {
   local cmd="$1"
   local search_path="$2"
@@ -240,14 +240,14 @@ check_launchd_path() {
     local check_cmd="$dep"
     [[ "$dep" == "claude" ]] && check_cmd="$claude_cmd"
 
-    # Absolute paths are checked directly; bare names are searched in PATH.
+    # Check absolute paths directly. Search PATH for bare command names.
     if [[ "$check_cmd" == /* ]]; then
       [[ -x "$check_cmd" ]] && continue
     else
       _command_in_path "$check_cmd" "$plist_path" && continue
     fi
 
-    # Dep not in launchd PATH — find its actual location for the warning.
+    # If the command is missing from the launchd PATH, find its location for the warning.
     dep_location="$(command -v "$check_cmd" 2>/dev/null || true)"
     if [[ -n "$dep_location" ]]; then
       dep_dir="${dep_location%/*}"
@@ -270,9 +270,9 @@ check_launchd_path() {
 
 # --- Worktree Compatibility ---
 
-# Scan tracked files for symlinks that resolve outside the repo root.
-# Outputs problematic symlink paths (one per line).
-# Returns 0 if none found, 1 if escaping symlinks found, 2 if not a git repo.
+# Find tracked symlinks that resolve outside the repository root.
+# Print each matching symlink path on a separate line.
+# Return 0 if none match, 1 if any match, or 2 if the directory is outside a Git repository.
 check_worktree_compatibility() {
   local project_dir="${1:-.}"
   local repo_root
@@ -299,10 +299,10 @@ check_worktree_compatibility() {
     # Resolve relative targets against the symlink's parent directory.
     if [[ "$target" != /* ]]; then
       symlink_dir="$(cd "${full_path%/*}" 2>/dev/null && pwd)" || continue
-      # Try cd for directory symlinks, then resolve file symlinks manually.
+      # Try cd for directory symlinks. If cd fails, resolve the target as a file.
       resolved_target="$(cd "${symlink_dir}/${target}" 2>/dev/null && pwd)" || {
-        # File symlink: cd into the target's parent directory to canonicalize it,
-        # then append the file name.
+        # For a file symlink, use cd to get the canonical path of the target's
+        # parent directory. Then append the file name.
         local _combined="${symlink_dir}/${target}"
         resolved_target="$(cd "${_combined%/*}" 2>/dev/null && pwd)/${target##*/}" || continue
       }
@@ -310,8 +310,8 @@ check_worktree_compatibility() {
       resolved_target="$target"
     fi
 
-    # Check if the resolved target is outside the repo root. The trailing slash
-    # keeps a sibling such as ${repo_root}2 from counting as inside the repo.
+    # Check whether the resolved target is outside the repository root. The trailing slash
+    # prevents a sibling such as ${repo_root}2 from matching the repository path.
     if [[ "$resolved_target" != "${repo_root}" && "$resolved_target" != "${repo_root}/"* ]]; then
       escaping_symlinks+=("$symlink_path")
     fi
@@ -332,13 +332,13 @@ check_worktree_compatibility() {
 
 # --- Main Entry Point ---
 
-# Run all preflight checks. Returns 0 if all pass, 1 on first failure.
+# Run all preflight checks. Return 0 if all pass or 1 on the first failure.
 run_preflight() {
   local project_dir="${1:-.}"
 
   log_msg "$project_dir" "INFO" "Running preflight checks"
 
-  # The non-interactive check is critical, so it runs first and fails preflight at once.
+  # Run the critical non-interactive permission check first. Stop preflight immediately if it fails.
   if ! check_noninteractive_permissions "$project_dir"; then
     return 1
   fi
@@ -372,7 +372,7 @@ run_preflight() {
     return 1
   fi
 
-  # Launchd PATH check is advisory — warns but does not fail preflight.
+  # The launchd PATH check logs warnings without failing preflight.
   check_launchd_path "$project_dir"
 
   log_msg "$project_dir" "INFO" "Preflight checks passed"

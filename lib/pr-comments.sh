@@ -3,7 +3,7 @@
 # Posts short status comments on the PR after a test gate failure and after
 # the fixer finishes, so anyone watching the PR sees pipeline activity.
 
-# Guard against double-sourcing.
+# Skip this file if the shell has already sourced it.
 [[ -n "${_AUTOPILOT_PR_COMMENTS_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_PR_COMMENTS_LOADED=1
 
@@ -19,21 +19,21 @@ source "${BASH_SOURCE[0]%/*}/reviewer-posting.sh"
 # shellcheck source=lib/test-summary.sh
 source "${BASH_SOURCE[0]%/*}/test-summary.sh"
 
-# Maximum total lines for any PR comment body.
+# Maximum number of lines in a PR comment body.
 readonly _PR_COMMENT_MAX_LINES=100
 
 # --- Shared Test Summary Helper ---
 
-# Read test output log and parse a one-line summary.
+# Extract a one-line summary from the test output log.
 # Args: project_dir [exit_code] [timeout_seconds]
-# Also reads .autopilot/test_gate_duration if present.
+# Read .autopilot/test_gate_duration if the file exists.
 _parse_test_summary_from_log() {
   local project_dir="$1"
   local exit_code="${2:-0}"
   local timeout_seconds="${3:-}"
   local output_log="${project_dir}/.autopilot/test_gate_output.log"
 
-  # Read persisted wall-clock duration from the test gate.
+  # Read the wall-clock duration saved by the test gate.
   local duration=""
   local duration_file="${project_dir}/.autopilot/test_gate_duration"
   if [[ -f "$duration_file" ]]; then
@@ -49,7 +49,7 @@ _parse_test_summary_from_log() {
     fi
   fi
 
-  # No output log, or an empty one: still report a timeout if exit_code is one.
+  # If the output log is missing or empty, still report a timeout if exit_code indicates one.
   if is_timeout_exit "$exit_code"; then
     format_test_summary "0" "0" "0" "$duration" "$exit_code" "$timeout_seconds"
   fi
@@ -59,7 +59,7 @@ _parse_test_summary_from_log() {
 
 # Build and post a comment for a test gate failure.
 # Args: project_dir pr_number test_exit [artifact_dir]
-# artifact_dir defaults to project_dir; in worktree mode pass task_dir.
+# artifact_dir defaults to project_dir. In worktree mode, pass task_dir.
 post_test_failure_comment() {
   local project_dir="${1:-.}"
   local pr_number="$2"
@@ -87,7 +87,7 @@ _build_test_failure_comment() {
     test_output="$(tail -n "$tail_lines" "$output_log" 2>/dev/null)" || true
   fi
 
-  # Parse test summary from full output log (before truncation).
+  # Parse the test summary from the full output log before truncation.
   local test_summary=""
   test_summary="$(_parse_test_summary_from_log "$artifact_dir" \
     "$test_exit" "$timeout_seconds")" || true
@@ -106,7 +106,7 @@ _build_test_failure_comment() {
   _format_test_failure_body "$test_exit" "$test_output" "$test_summary"
 }
 
-# Format the markdown body for a test failure comment.
+# Format the Markdown body for a test failure comment.
 _format_test_failure_body() {
   local test_exit="$1"
   local test_output="$2"
@@ -139,7 +139,7 @@ ${test_output}
 
 # --- Fixer Result Comment ---
 
-# Build and post a comment for fixer completion.
+# Build and post a comment when the fixer finishes.
 post_fixer_result_comment() {
   local project_dir="${1:-.}"
   local pr_number="$2"
@@ -189,7 +189,7 @@ _build_fixer_result_comment() {
     fi
   fi
 
-  # Read fixer agent summary from output JSON.
+  # Read the fixer agent's summary from its output JSON.
   local fixer_summary=""
   fixer_summary="$(_read_fixer_summary "$project_dir" "$task_number")"
 
@@ -198,12 +198,12 @@ _build_fixer_result_comment() {
   local test_failure_output=""
   local test_summary=""
   if [[ "$is_tests_passed" != "skipped" ]]; then
-    # Read the failure output from artifact_dir, where the postfix tests wrote
-    # it. In worktree mode artifact_dir differs from project_dir.
+    # The postfix tests wrote the failure output to artifact_dir.
+    # In worktree mode, artifact_dir differs from project_dir.
     if [[ "$is_tests_passed" != "true" ]]; then
       test_failure_output="$(_read_test_failure_tail "$artifact_dir")"
     fi
-    # Parse test summary from output log (artifact_dir has postfix results).
+    # Parse the test summary from the postfix output log in artifact_dir.
     test_summary="$(_parse_test_summary_from_log "$artifact_dir")" || true
   fi
 
@@ -251,7 +251,7 @@ _read_fixer_summary() {
   printf '%s' "$summary"
 }
 
-# Read failing test lines from test output log.
+# Read failing test lines from the test output log.
 _read_test_failure_tail() {
   local project_dir="$1"
   local output_log="${project_dir}/.autopilot/test_gate_output.log"
@@ -266,7 +266,7 @@ _read_test_failure_tail() {
     return 0
   fi
 
-  # No TAP failures — try generic failure patterns (pytest, go test, etc.).
+  # If no TAP failures match, try generic failure patterns for pytest, go test, and other tools.
   failures="$(grep -E '^(FAIL|error)' "$output_log" 2>/dev/null \
     | head -30)" || true
   if [[ -n "$failures" ]]; then
@@ -281,7 +281,7 @@ _read_test_failure_tail() {
   printf '%s' "$output"
 }
 
-# Format the markdown body for a fixer result comment.
+# Format the Markdown body for a fixer result comment.
 _format_fixer_result_body() {
   local commit_log="$1"
   local is_tests_passed="$2"
@@ -371,7 +371,7 @@ post_session_summary_comment() {
   }
 }
 
-# Build the markdown body listing all agent sessions for a task.
+# Build the Markdown body listing all agent sessions for a task.
 _build_session_summary_comment() {
   local project_dir="$1"
   local task_number="$2"
@@ -407,13 +407,13 @@ _build_session_summary_comment() {
   _format_session_summary_body "$rows"
 }
 
-# Parse a single agent session JSON file into a table row.
+# Parse the JSON file for one agent session into a table row.
 _parse_session_entry() {
   local json_file="$1"
   local log_dir="$2"
   local task_number="$3"
 
-  # Extract agent role from filename: {role}-task-{N}.json
+  # Extract the agent role from the filename {role}-task-{N}.json.
   local basename
   basename="$(basename "$json_file" ".json")"
   local role="${basename%-task-"${task_number}"}"
@@ -424,7 +424,7 @@ _parse_session_entry() {
   session_id="$(jq -r '.session_id // empty' "$json_file" 2>/dev/null)" || true
   [[ -n "$session_id" ]] || return 1
 
-  # Read wall-clock duration from matching .walltime file.
+  # Read the wall-clock duration from the matching .walltime file.
   local duration_display="-"
   local walltime_file="${log_dir}/${role}-task-${task_number}.walltime"
   if [[ -f "$walltime_file" ]]; then
@@ -450,7 +450,7 @@ _format_duration_seconds() {
   fi
 }
 
-# Format the markdown body for the session summary comment.
+# Format the Markdown body for the session summary comment.
 _format_session_summary_body() {
   local rows="$1"
 
