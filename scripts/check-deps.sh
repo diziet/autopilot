@@ -5,7 +5,7 @@
 
 set -euo pipefail
 
-# Use bash builtins only (no dirname) so restricted PATH in tests works.
+# Use only Bash builtins because tests restrict PATH and may exclude dirname.
 SCRIPT_DIR="$(cd "${BASH_SOURCE[0]%/*}" && pwd)"
 LIB_DIR="${SCRIPT_DIR}/../lib"
 
@@ -13,7 +13,7 @@ LIB_DIR="${SCRIPT_DIR}/../lib"
 # shellcheck source=lib/preflight.sh
 source "${LIB_DIR}/preflight.sh"
 
-# Get a version string for a dependency (best-effort).
+# Get the dependency's version string if available.
 _get_version() {
   local cmd="$1"
   case "$cmd" in
@@ -44,13 +44,13 @@ else
   missing=1
 fi
 
-# Check standard deps from preflight.
+# Check the standard preflight dependencies.
 for dep in $_PREFLIGHT_DEPS; do
   if _check_command "$dep"; then
     echo "  ✓ $(_pad_name "$dep")$(_get_version "$dep")"
   else
     echo "  ✗ $(_pad_name "$dep")MISSING — $(_get_install_hint "$dep")"
-    # Extra macOS guidance for timeout.
+    # Explain how to install timeout on macOS.
     if [[ "$dep" == "timeout" ]]; then
       echo "    macOS does not include GNU timeout by default."
       echo "    Install via: brew install coreutils"
