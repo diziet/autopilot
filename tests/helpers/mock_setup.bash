@@ -7,18 +7,18 @@
 #   setup() { _setup_isolated_env; ... }
 #   teardown() { _teardown_isolated_env; }
 
-# System commands needed in isolated PATH for tests.
+# System commands that tests need in the isolated PATH.
 _MOCK_SYSTEM_CMDS=(bash basename cat chmod cp dirname echo env grep head mkdir mktemp \
                    pwd readlink rm sed tee touch tr uname id awk wc ps ln realpath)
 
-# Creates template dirs with symlinks and mocks once per test file.
+# Create the template directories with symlinks and mocks once per test file.
 _create_mock_template() {
   export _MOCK_TEMPLATE_DIR="${BATS_FILE_TMPDIR}/mock_template"
   export _UTILS_TEMPLATE_DIR="${BATS_FILE_TMPDIR}/utils_template"
   export _PROJECT_TEMPLATE_DIR="${BATS_FILE_TMPDIR}/project_template"
   mkdir -p "$_MOCK_TEMPLATE_DIR" "$_UTILS_TEMPLATE_DIR" "$_PROJECT_TEMPLATE_DIR"
 
-  # Symlink essential system commands once into template utils dir.
+  # Create symlinks to essential system commands once in the template utilities directory.
   local cmd real_path
   for cmd in "${_MOCK_SYSTEM_CMDS[@]}"; do
     real_path="$(command -v "$cmd" 2>/dev/null || true)"
@@ -33,7 +33,7 @@ _create_mock_template() {
   _create_mock_in_dir "$_MOCK_TEMPLATE_DIR" "git"
   _create_mock_in_dir "$_MOCK_TEMPLATE_DIR" "timeout"
 
-  # Default gh mock (auth + repo-view succeed).
+  # The default gh mock returns success for auth and repo-view.
   cat > "$_MOCK_TEMPLATE_DIR/gh" << 'MOCK'
 #!/usr/bin/env bash
 case "$*" in
@@ -52,7 +52,7 @@ exit 0
 MOCK
   chmod +x "$_MOCK_TEMPLATE_DIR/claude"
 
-  # Pre-create valid project template (avoids file writes per test).
+  # Create a valid project template once so each test can skip writing the project files.
   echo 'AUTOPILOT_CLAUDE_FLAGS="--dangerously-skip-permissions"' > "$_PROJECT_TEMPLATE_DIR/autopilot.conf"
   echo '.autopilot/' > "$_PROJECT_TEMPLATE_DIR/.gitignore"
   cat > "$_PROJECT_TEMPLATE_DIR/tasks.md" << 'TASKS'
@@ -69,7 +69,7 @@ _cleanup_mock_template() {
   rm -rf "${BATS_FILE_TMPDIR}/mock_template" "${BATS_FILE_TMPDIR}/utils_template" "${BATS_FILE_TMPDIR}/project_template"
 }
 
-# Set up isolated temp dirs using pre-built templates.
+# Set up isolated temporary directories from the existing templates.
 _setup_isolated_env() {
   TEST_DIR="$BATS_TEST_TMPDIR/testdir"
   MOCK_BIN="$BATS_TEST_TMPDIR/mockbin"
@@ -103,7 +103,7 @@ _setup_isolated_env() {
     _mock_claude 0
   fi
 
-  # Set HOME to temp dir for account detection tests.
+  # Set HOME to a temporary directory for account detection tests.
   export HOME="$TEST_DIR/home"
   mkdir -p "$HOME"
 }
@@ -158,8 +158,8 @@ MOCK
   chmod +x "$MOCK_BIN/claude"
 }
 
-# Create a mock launchd plist referencing the project directory.
-# Optional second arg overrides HOME for the LaunchAgents directory.
+# Create a mock launchd plist that references the project directory.
+# The optional second argument overrides HOME for the LaunchAgents directory.
 _setup_scheduler_plist() {
   local project_dir="$1"
   local home_dir="${2:-$HOME}"
@@ -182,7 +182,7 @@ MOCK
   chmod +x "$MOCK_BIN/uname"
 }
 
-# Set up a real git repo with config, tasks, gitignore, and initial commit.
+# Set up a real Git repository with a config, tasks, a .gitignore file, and an initial commit.
 _setup_real_git_project() {
   local project_dir="$1"
   mkdir -p "$project_dir"
@@ -206,8 +206,8 @@ TASKS
     "https://github.com/testowner/testrepo.git" 2>/dev/null || true
 }
 
-# Add an escaping symlink to a git project and commit it.
-# Sets EXTERNAL_SYMLINK_DIR to the temp dir (caller must clean up or use teardown).
+# Commit a symlink that points outside the Git project.
+# The helper sets EXTERNAL_SYMLINK_DIR to the temporary directory. The caller must remove it or use teardown.
 _add_escaping_symlink() {
   local project_dir="$1"
   local link_name="${2:-ext_link}"
@@ -219,7 +219,7 @@ _add_escaping_symlink() {
   git -C "$project_dir" commit -m "add escaping symlink ${link_name}" -q
 }
 
-# Set up a valid project directory with config, tasks, and gitignore.
+# Set up a valid project directory with a config, tasks, and a .gitignore file.
 _setup_valid_project() {
   local project_dir="$1"
   if [[ -n "${_PROJECT_TEMPLATE_DIR:-}" && -d "$_PROJECT_TEMPLATE_DIR" ]]; then

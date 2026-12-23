@@ -1,5 +1,5 @@
 # Shared helpers for launchd test files.
-# Provides mock creation, per-test setup, teardown, and label computation.
+# The helpers create mocks, set up and tear down each test, and compute labels.
 
 # Creates mock launchctl and id binaries in the given directory.
 _create_launchd_mocks() {
@@ -21,7 +21,7 @@ MOCK
   chmod +x "$mock_dir/id"
 }
 
-# Compute the expected project name for a directory (mirrors _derive_project_name).
+# Compute the expected project name for a directory using the same rules as _derive_project_name.
 _expected_project_name() {
   local project_dir="$1"
   local name
@@ -64,11 +64,11 @@ _setup_two_projects() {
   PREFIX_B="$(_expected_label_prefix "$PROJECT_B")"
 }
 
-# Per-test setup: creates project/output dirs, sets PATH/HOME/LAUNCHCTL_LOG.
+# For each test, create the project and output directories and set PATH, HOME, and LAUNCHCTL_LOG.
 _launchd_test_setup() {
   TEST_PROJECT_DIR="$BATS_TEST_TMPDIR/project"
   TEST_OUTPUT_DIR="$BATS_TEST_TMPDIR/output"
-  # Reuse shared mock binaries (read-only, no test modifies them).
+  # Reuse the shared read-only mock binaries. No test modifies them.
   MOCK_BIN="$_LAUNCHD_MOCK_BIN"
   mkdir -p "$TEST_PROJECT_DIR/.autopilot/logs" \
            "$TEST_OUTPUT_DIR/Library/LaunchAgents"
@@ -83,7 +83,7 @@ _launchd_test_setup() {
   TEST_LABEL_PREFIX="$(_expected_label_prefix "$TEST_PROJECT_DIR")"
 }
 
-# Per-test teardown: restores PATH/HOME, unsets test variables.
+# After each test, restore PATH and HOME and unset the test variables.
 _launchd_test_teardown() {
   PATH="$OLD_PATH"
   HOME="$_REAL_HOME"
