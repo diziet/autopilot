@@ -2,11 +2,11 @@
 # Schedule management: list the installed launchd agents and remove stale plists.
 # Sourced by bin/autopilot-schedule.
 
-# Guard against double-sourcing.
+# Prevent the script from being sourced twice.
 [[ -n "${_AUTOPILOT_SCHEDULE_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_SCHEDULE_LOADED=1
 
-# Extract a value following a <key> tag from a plist, matching the given element type.
+# Extract the value of the requested plist element type on the line after the <key> tag.
 _extract_plist_element() {
   local plist_file="$1" key="$2" element="$3"
   sed -n "/<key>${key}<\\/key>/{ n; s/.*<${element}>\\(.*\\)<\\/${element}>.*/\\1/p; }" \
@@ -30,7 +30,7 @@ _find_all_autopilot_plists() {
   done
 }
 
-# Find autopilot plists whose WorkingDirectory matches the given project dir.
+# Find autopilot plists whose WorkingDirectory matches the project directory.
 _find_plists_for_project() {
   local project_dir="$1"
   local plist_file working_dir
@@ -44,32 +44,32 @@ _find_plists_for_project() {
   done < <(_find_all_autopilot_plists)
 }
 
-# Extract account from a plist label (last component after final dot).
+# The account follows the last dot in the plist label.
 _extract_account_from_label() {
   local label="$1"
   echo "${label##*.}"
 }
 
-# Extract role from a plist label (second-to-last dot-separated component).
-# Works for both old (com.autopilot.ROLE.ACCOUNT) and new
-# (com.autopilot.PROJECT.ROLE.ACCOUNT) formats.
+# The role is the second-to-last dot-separated component of a plist label.
+# The old format is com.autopilot.ROLE.ACCOUNT.
+# The new format is com.autopilot.PROJECT.ROLE.ACCOUNT.
 _extract_role_from_label() {
   local label="$1"
   local without_account="${label%.*}"
   echo "${without_account##*.}"
 }
 
-# Extract project name from a new-format label (com.autopilot.PROJECT.ROLE.ACCOUNT).
-# Prints nothing for an old-format label.
+# Print the project name from a new-format label (com.autopilot.PROJECT.ROLE.ACCOUNT).
+# Print nothing if the label uses the old format.
 _extract_project_from_label() {
   local label="$1"
   local without_prefix="${label#com.autopilot.}"
-  # Count dots: old format has 1 dot (ROLE.ACCOUNT), new has 2+ (PROJECT.ROLE.ACCOUNT).
+  # After removing the prefix, old labels have 1 dot (ROLE.ACCOUNT) and new labels have 2 or more (PROJECT.ROLE.ACCOUNT).
   local dots="${without_prefix//[^.]/}"
   if [[ ${#dots} -lt 2 ]]; then
     return 0
   fi
-  # Remove .ROLE.ACCOUNT from end.
+  # Remove the .ROLE.ACCOUNT suffix.
   local without_account="${without_prefix%.*}"
   echo "${without_account%.*}"
 }
@@ -143,12 +143,12 @@ cleanup_stale_agents() {
     [[ -z "$plist_file" ]] && continue
     label="$(_extract_plist_value "$plist_file" "Label")"
 
-    # Skip plists that match what we're about to install.
+    # Skip plists whose labels match the dispatcher or reviewer being installed.
     if [[ "$label" == "$keep_dispatcher" || "$label" == "$keep_reviewer" ]]; then
       continue
     fi
 
-    # Stale or old-format agent — unload and remove.
+    # Unload the stale or old-format agent and remove its plist.
     launchctl bootout "gui/$(id -u)/${label}" 2>/dev/null || true
     rm -f "$plist_file"
     echo "  Removed stale agent: ${label}"
