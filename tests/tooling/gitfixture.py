@@ -29,7 +29,7 @@ HELD_ENV = "AUTOPILOT_REPO_GATE_LOCK_HELD"
 
 @dataclass
 class GitFixture:
-    """A bare origin, a clone with the repo's hooks, and a hook-less second clone."""
+    """A bare origin, a clone with the repo's hooks, and a second clone without hooks."""
 
     origin: Path
     clone: Path
@@ -155,10 +155,10 @@ def make_git_repo(tmp_path: Path) -> GitFixture:
 
 
 class TempDirTestCase(unittest.TestCase):
-    """Give each test its own temp dir and restore os.environ after the test."""
+    """Give each test its own temporary directory and restore os.environ after the test."""
 
     def setUp(self) -> None:
-        """Create the temp dir and snapshot os.environ."""
+        """Create the temporary directory and save a copy of os.environ."""
         temp_dir = tempfile.TemporaryDirectory(prefix="autopilot-tooling-")
         self.addCleanup(temp_dir.cleanup)
         self.tmp_path = Path(temp_dir.name).resolve()
@@ -182,7 +182,7 @@ class TempDirTestCase(unittest.TestCase):
     def capture(
         self, func: Callable[..., object], *args: object
     ) -> tuple[object, str, str]:
-        """Call `func` and return its result with the stdout and stderr it printed."""
+        """Call `func` and return its result, captured stdout and captured stderr."""
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             result = func(*args)
@@ -190,7 +190,7 @@ class TempDirTestCase(unittest.TestCase):
 
 
 class GitRepoTestCase(TempDirTestCase):
-    """TempDirTestCase plus a GitFixture in self.repo, with its env applied to os.environ."""
+    """Extend TempDirTestCase with a GitFixture in self.repo. Apply self.repo.env to os.environ."""
 
     def setUp(self) -> None:
         """Build the fixture repos and use their isolated git environment."""
