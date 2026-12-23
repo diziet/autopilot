@@ -15,12 +15,12 @@ source "${BASH_SOURCE[0]%/*}/metrics.sh"
 # Each _timer_log resets it so the next sub-step starts from zero.
 _TIMER_EPOCH=""
 
-# Capture current epoch seconds into _TIMER_EPOCH.
+# Store the current time in _TIMER_EPOCH as seconds since the epoch.
 _timer_start() {
   _TIMER_EPOCH="$(date +%s)"
 }
 
-# Log elapsed time since _timer_start with a greppable TIMER prefix.
+# Log the elapsed time since _timer_start with the TIMER prefix so grep can find it.
 _timer_log() {
   local project_dir="$1"
   local label="$2"
@@ -32,6 +32,6 @@ _timer_log() {
 
   timer_log "$project_dir" "$label" "$_TIMER_EPOCH"
 
-  # Reset for next sub-step.
+  # Reset the timer for the next sub-step.
   _TIMER_EPOCH="$(date +%s)"
 }

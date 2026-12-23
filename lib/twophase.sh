@@ -5,7 +5,7 @@
 # Tracks failed test files between runs via .autopilot/.last-failed-tests.
 # Can be sourced as a library or executed as a standalone script.
 
-# When sourced, prevent double-loading.
+# When the shell sources this file, load it only once.
 if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
   [[ -n "${_AUTOPILOT_TWOPHASE_LOADED:-}" ]] && return 0
   _AUTOPILOT_TWOPHASE_LOADED=1
@@ -16,7 +16,7 @@ readonly _LAST_FAILED_FILE=".autopilot/.last-failed-tests"
 
 # --- TAP Parsing ---
 
-# Parse bats TAP output for failed test file paths. Outputs unique paths.
+# Parse bats TAP output and print each path to a failed test file once.
 parse_tap_failures() {
   local tap_output="$1"
   echo "$tap_output" | \
@@ -27,7 +27,7 @@ parse_tap_failures() {
 
 # --- Cache Management ---
 
-# Write failed test file paths to the cache file (reads from stdin).
+# Read paths to failed test files from stdin and write them to the cache file.
 write_last_failed_tests() {
   local project_dir="$1"
   local cache_file="${project_dir}/${_LAST_FAILED_FILE}"
@@ -35,20 +35,20 @@ write_last_failed_tests() {
   cat > "$cache_file"
 }
 
-# Read failed test file paths from cache. One path per line.
+# Read paths to failed test files from the cache, one path per line.
 read_last_failed_tests() {
   local project_dir="$1"
   local cache_file="${project_dir}/${_LAST_FAILED_FILE}"
   [[ -f "$cache_file" ]] && cat "$cache_file"
 }
 
-# Clear the failed tests cache file.
+# Remove the cache file for failed tests.
 clear_last_failed_tests() {
   local project_dir="$1"
   rm -f "${project_dir}/${_LAST_FAILED_FILE}"
 }
 
-# Check if failed tests cache exists and is non-empty.
+# Check whether the cache file for failed tests exists and is nonempty.
 has_last_failed_tests() {
   local project_dir="$1"
   local cache_file="${project_dir}/${_LAST_FAILED_FILE}"
@@ -57,8 +57,8 @@ has_last_failed_tests() {
 
 # --- Two-Phase Runner ---
 
-# Run bats in two phases: previously-failed first, then full suite.
-# Returns 0 on full pass, 1 on failure. Echoes test output to stdout.
+# Run bats on the test files that failed last time, then run the full suite if they pass.
+# Print test output to stdout. Return 0 if the full suite passes or 1 if tests fail.
 run_bats_two_phase() {
   local project_dir="${1:-.}"
   local test_dir="${2:-tests/}"
@@ -74,7 +74,7 @@ run_bats_two_phase() {
     fi
   fi
 
-  # Phase 1: Run previously-failed tests if cache exists.
+  # Phase 1: Rerun tests that failed last time if the cache exists and is nonempty.
   if has_last_failed_tests "$project_dir"; then
     local phase1_result
     phase1_result="$(_run_phase1 "$project_dir")" || {
@@ -89,7 +89,7 @@ run_bats_two_phase() {
 
 # --- Internal Helpers ---
 
-# Phase 1: Run only the test files that failed last time, so a known failure fails fast.
+# Phase 1: Run only the test files that failed last time to detect repeat failures early.
 _run_phase1() {
   local project_dir="$1"
   local failed_files=()
@@ -101,7 +101,7 @@ _run_phase1() {
     fi
   done < <(read_last_failed_tests "$project_dir")
 
-  # No valid files to re-run — skip phase 1.
+  # Skip phase 1 if no valid test files remain.
   if [[ ${#failed_files[@]} -eq 0 ]]; then
     return 0
   fi
