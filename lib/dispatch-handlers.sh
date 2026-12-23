@@ -37,7 +37,7 @@ source "${BASH_SOURCE[0]%/*}/diff-reduction.sh"
 
 # --- Task Content Hash Verification ---
 
-# Check if the task body has changed since branch creation. Warns on mismatch.
+# Warn if the task body has changed since the branch was created.
 _check_task_content_hash() {
   local project_dir="$1"
   local task_number="$2"
@@ -63,7 +63,7 @@ _check_task_content_hash() {
 
 # --- Token Usage Recording Helper ---
 
-# Record token usage from an agent's saved output JSON. Best-effort.
+# Try to record token usage from the agent's saved JSON output.
 _record_agent_usage() {
   local project_dir="$1"
   local task_number="$2"
@@ -74,7 +74,7 @@ _record_agent_usage() {
 
 # --- Branch Retry Strategy Helpers ---
 
-# Phase A: preserve existing branch for retries 1-2. Check out and push unpushed commits.
+# Phase A: On retries 1-2, check out the existing branch and push any unpushed commits.
 _handle_branch_preserve() {
   local project_dir="$1"
   local task_number="$2"
@@ -84,13 +84,13 @@ _handle_branch_preserve() {
   log_msg "$project_dir" "INFO" \
     "Preserving branch ${branch_name} for retry — continuing from existing commits"
 
-  # Resolve the effective working directory for git operations.
+  # Resolve the working directory for Git operations.
   local task_dir
   task_dir="$(resolve_task_dir "$project_dir" "$task_number")"
 
   if ! _use_worktrees; then
-    # Direct mode: checkout the existing branch in project_dir.
-    # Save .autopilot/state.json before checkout: it may be tracked by git, and
+    # In direct mode, check out the existing branch in project_dir.
+    # Save .autopilot/state.json before checkout. If Git tracks the file,
     # the branch's version could overwrite the current pipeline state.
     local state_backup=""
     local state_file="${project_dir}/.autopilot/state.json"
@@ -106,7 +106,7 @@ _handle_branch_preserve() {
       fi
     fi
 
-    # Restore pipeline state after checkout (may have been overwritten by git).
+    # Restore the pipeline state in case Git overwrote it during checkout.
     if [[ -n "$state_backup" ]]; then
       echo "$state_backup" > "$state_file"
     fi
@@ -123,9 +123,9 @@ _has_pr() {
   [[ -n "$pr_number" && "$pr_number" != "0" ]]
 }
 
-# Phase B: delete existing branch and reset for retries 3+ or first attempt.
-# If the branch has an open PR, reset to target ref instead of deleting
-# (deleting the head ref causes GitHub to auto-close the PR).
+# Phase B: Delete the existing branch and reset on the first attempt or retries 3+.
+# If the branch has an open PR, reset the branch to the target ref instead.
+# GitHub automatically closes the PR when its head ref is deleted.
 _handle_branch_reset() {
   local project_dir="$1"
   local task_number="$2"
@@ -168,9 +168,9 @@ _reset_branch_to_target() {
   task_dir="$(resolve_task_dir "$project_dir" "$task_number")"
 
   if ! _use_worktrees; then
-    # Direct mode: checkout the branch before resetting.
-    # The branch stays checked out — _handle_pending will see it via
-    # task_branch_exists and skip create_task_branch, proceeding directly.
+    # In direct mode, check out the branch before resetting it.
+    # Leave the branch checked out so _handle_pending finds it through
+    # task_branch_exists and skips create_task_branch.
     git -C "$project_dir" checkout "$branch_name" 2>/dev/null || {
       log_msg "$project_dir" "ERROR" \
         "Failed to checkout ${branch_name} for reset"
@@ -190,7 +190,7 @@ _reset_branch_to_target() {
     return 1
   }
 
-  # Force-push to update remote ref without deleting it.
+  # Force-push to update the remote ref without deleting it.
   git -C "$task_dir" push --force origin "$branch_name" 2>/dev/null || {
     log_msg "$project_dir" "ERROR" \
       "Failed to force-push reset branch ${branch_name}"
@@ -198,7 +198,7 @@ _reset_branch_to_target() {
   }
 }
 
-# Reopen a PR if it was closed (e.g. branch was deleted then recreated).
+# Reopen a closed PR, for example after its branch was deleted and recreated.
 _reopen_pr_if_closed() {
   local project_dir="$1"
   _has_pr "$project_dir" || return 0
@@ -229,13 +229,13 @@ _push_unpushed_commits() {
 
 # --- pending: read task, preflight, spawn coder ---
 
-# Handle the pending state: read next task, create branch, spawn coder.
+# In the pending state, read the next task, create the branch, and spawn the coder.
 _handle_pending() {
   local project_dir="$1"
   local task_number
   task_number="$(read_state "$project_dir" "current_task")"
 
-  # Detect tasks file and check if all tasks are done.
+  # Find the tasks file and check whether all tasks are complete.
   local tasks_file
   tasks_file="$(detect_tasks_file "$project_dir")" || {
     log_msg "$project_dir" "ERROR" "No tasks file found"
@@ -250,7 +250,7 @@ _handle_pending() {
     return 0
   fi
 
-  # Run preflight checks on first tick (retry_count == 0).
+  # Run preflight checks on the first tick (retry_count == 0).
   local retry_count
   retry_count="$(get_retry_count "$project_dir")"
   if [[ "$retry_count" -eq 0 ]]; then
@@ -266,10 +266,10 @@ _handle_pending() {
     return 1
   }
 
-  # Branch handling: strategy depends on retry count.
-  # Phase A (retries 1-2): preserve existing branch and continue from it.
-  # Phase B (retries 3+): delete and start fresh.
-  # First attempt (retry 0): delete stale branches.
+  # The retry count determines how to handle an existing task branch.
+  # In Phase A (retries 1-2), continue from the existing branch.
+  # In Phase B (retries 3+), delete the branch and start over.
+  # On the first attempt (retry 0), delete stale branches.
   if task_branch_exists "$project_dir" "$task_number"; then
     if [[ "$retry_count" -ge 1 && "$retry_count" -le 2 ]]; then
       _handle_branch_preserve "$project_dir" "$task_number" || return 1
@@ -286,7 +286,7 @@ _handle_pending() {
     }
   fi
 
-  # If a PR existed but was closed (e.g. branch deleted then recreated), reopen it.
+  # Reopen a closed PR, for example after its branch was deleted and recreated.
   _reopen_pr_if_closed "$project_dir"
 
   _timer_log "$project_dir" "branch setup"
@@ -297,16 +297,16 @@ _handle_pending() {
   # _handle_implementing → _handle_crash_recovery resets to pending on next tick.
   update_status "$project_dir" "implementing"
 
-  # Push branch and create draft PR for early visibility (best-effort).
+  # Try to push the branch and create a draft PR so others can see the work early.
   _push_and_create_draft_pr "$project_dir" "$task_number"
   _timer_log "$project_dir" "draft PR"
 
-  # Compute and store hash of the task body for change detection.
+  # Compute and store a hash of the task body to detect changes.
   local task_hash
   task_hash="$(_compute_hash <<< "$task_body")"
   write_state "$project_dir" "task_content_hash" "$task_hash"
 
-  # Record task start time for metrics.
+  # Record the task's start time for metrics.
   record_task_start "$project_dir" "$task_number"
 
   # Read completed task summaries for context.
@@ -319,7 +319,7 @@ _handle_pending() {
     retry_hints="$(_read_coder_retry_hints "$project_dir" "$task_number")"
   fi
 
-  # Resolve the effective working directory (worktree or project_dir).
+  # Resolve the task's working directory (worktree or project_dir).
   local work_dir
   work_dir="$(resolve_task_dir "$project_dir" "$task_number")"
   if [[ ! -d "$work_dir" ]]; then
@@ -328,10 +328,10 @@ _handle_pending() {
     return 1
   fi
 
-  # Spawn the coder agent (blocking — this is the long-running step).
-  # run_coder saves output JSON to logs/coder-task-N.json internally
-  # (for fixer session resume), so discarding stdout here is safe.
-  # Stderr captured to last_error for network error detection.
+  # Spawn the coder agent and wait for it to finish. This step can take a long time.
+  # run_coder saves the JSON output to logs/coder-task-N.json so the fixer
+  # can resume the session. This makes it safe to discard stdout here.
+  # Capture stderr in last_error to detect network errors.
   local coder_exit=0
   run_coder "$project_dir" "$task_number" "$task_body" \
     "$completed_summary" "$retry_hints" "$retry_count" "$work_dir" \
@@ -343,17 +343,17 @@ _handle_pending() {
 
   _handle_coder_result "$project_dir" "$task_number" "$coder_exit"
 
-  # Soft pause: stop after phase completion, don't start new work.
+  # On a soft pause, finish the current phase and stop before starting new work.
   check_soft_pause "$project_dir"
 }
 
-# Process coder exit and decide next state.
+# Use the coder's exit status to determine the next state.
 _handle_coder_result() {
   local project_dir="$1"
   local task_number="$2"
   local coder_exit="$3"
 
-  # If coder crashed (non-zero exit), retry immediately without checking for PR.
+  # If the coder exits with a non-zero status, retry immediately without checking for a PR.
   if [[ "$coder_exit" -ne 0 ]]; then
     log_msg "$project_dir" "WARNING" \
       "Coder exited with code ${coder_exit} for task ${task_number} — retrying"
@@ -361,8 +361,8 @@ _handle_coder_result() {
     return
   fi
 
-  # Verify coder produced commits on the branch.
-  # Use worktree path — task branch is checked out there, not in project_dir.
+  # Verify that the coder committed changes to the task branch.
+  # In worktree mode, the task branch is checked out in the worktree, not in project_dir.
   local task_dir
   task_dir="$(resolve_task_dir "$project_dir" "$task_number")"
   local target_branch
@@ -378,10 +378,10 @@ _handle_coder_result() {
     return
   fi
 
-  # Clean up retry hints after successful coder run.
+  # Remove retry hints after a successful coder run.
   _clean_coder_retry_hints "$project_dir" "$task_number"
 
-  # Push remaining commits (stop hook may have missed the last one).
+  # Push any remaining commits. The stop hook may have missed the last one.
   push_branch "$task_dir" 2>/dev/null || true
 
   # Detect existing PR (draft created pre-coder, or coder-created).
@@ -401,7 +401,7 @@ _handle_coder_result() {
         "PR #${existing_pr} already in state for task ${task_number} — pushing only"
       push_branch "$task_dir" 2>/dev/null || true
     else
-      # The pipeline, not the coder, is the primary owner of the push and the PR creation.
+      # The pipeline has primary responsibility for pushing the branch and creating the PR.
       pr_url="$(_pipeline_push_and_create_pr "$project_dir" "$task_number")" || true
     fi
   fi
@@ -428,7 +428,7 @@ _handle_coder_result() {
     pr_number="$(read_state "$project_dir" "pr_number")"
   fi
 
-  # Validate existing PR is still usable before proceeding.
+  # Check that the existing PR is still usable before proceeding.
   local pr_check=0
   _validate_pr_state "$project_dir" "$pr_number" || pr_check=$?
   if [[ "$pr_check" -eq 1 ]]; then
@@ -438,7 +438,7 @@ _handle_coder_result() {
     update_status "$project_dir" "merged"
     return
   elif [[ "$pr_check" -eq 2 ]]; then
-    # PR closed and reopen failed — create a new PR.
+    # Create a new PR because the closed PR could not be reopened.
     log_msg "$project_dir" "WARNING" \
       "PR #${pr_number} closed and cannot be reopened — creating new PR"
     write_state "$project_dir" "pr_number" "0"
@@ -465,21 +465,21 @@ _handle_coder_result() {
     _mark_pr_ready_with_retry "$project_dir" "$pr_number"
   fi
 
-  # Run test gate in background (concurrent with reviewer).
+  # Run the test gate in the background while the reviewer runs.
   local branch_name
   branch_name="$(build_branch_name "$task_number")"
   run_test_gate_background "$project_dir" "$branch_name" >/dev/null
   _timer_log "$project_dir" "test gate launch"
 
-  # Transition to pr_open immediately — don't wait for test gate.
+  # Switch to pr_open immediately without waiting for the test gate.
   record_phase_transition "$project_dir" "implementing"
   update_status "$project_dir" "pr_open"
 
-  # Spawn reviewer immediately (don't wait for cron tick).
+  # Spawn the reviewer immediately without waiting for the next cron tick.
   _trigger_reviewer_background "$project_dir"
 }
 
-# Retry mark_pr_ready once with a short delay before accepting failure.
+# If mark_pr_ready fails, wait briefly and retry once before reporting failure.
 _mark_pr_ready_with_retry() {
   local project_dir="$1"
   local pr_number="$2"
@@ -503,14 +503,14 @@ _mark_pr_ready_with_retry() {
   return 1
 }
 
-# --- implementing: crash recovery if process died mid-coder ---
+# --- implementing: recover if the process exited while the coder was running ---
 
 # Handle implementing state on a fresh tick — the coder process must have died.
 _handle_implementing() { _handle_crash_recovery "$1" "implementing"; }
 
 # --- test_fixing: re-run tests or spawn fix-tests agent ---
 
-# Handle test_fixing: retest (main may have fixed it), then spawn fix-tests.
+# In test_fixing, rerun the tests before spawning fix-tests. Changes on main may have fixed the failure.
 _handle_test_fixing() {
   local project_dir="$1"
   local task_number pr_number
@@ -523,7 +523,7 @@ _handle_test_fixing() {
   local test_exit=0
   run_test_gate "$task_dir" || test_exit=$?
 
-  # Record test suite metrics (duration + counts).
+  # Record the test suite's duration and counts.
   record_test_gate_metrics "$project_dir" "$task_dir" "$task_number" "$test_exit"
 
   if [[ "$test_exit" -eq "$TESTGATE_PASS" ]] || \
@@ -537,8 +537,8 @@ _handle_test_fixing() {
     return
   fi
 
-  # Save test output so fixer/test-fixer can include it in their prompts.
-  # run_test_gate writes test_gate_output.log to task_dir (which may be a worktree).
+  # Save the test output for the fixer and test-fixer prompts.
+  # run_test_gate writes test_gate_output.log to task_dir, which may be a worktree.
   save_task_test_output "$project_dir" "$task_number" "$task_dir" || true
 
   # Check test fix retry budget.
@@ -554,12 +554,12 @@ _handle_test_fixing() {
     return
   fi
 
-  # Post test failure comment before spawning fix-tests agent.
+  # Post a comment about the test failure before spawning the fix-tests agent.
   post_test_failure_comment "$project_dir" "$pr_number" "$test_exit" "$task_dir"
 
-  # Spawn fix-tests agent via postfix module.
-  # run_postfix_verification increments test_fix_retries itself.
-  # Stderr captured for network error detection.
+  # Spawn the fix-tests agent through the postfix module.
+  # run_postfix_verification increments test_fix_retries.
+  # Capture stderr to detect network errors.
   local postfix_exit=0
   run_postfix_verification "$project_dir" "$task_number" \
     "$pr_number" "" >/dev/null 2>"$(_last_error_file "$project_dir")" || postfix_exit=$?
@@ -570,15 +570,15 @@ _handle_test_fixing() {
     update_status "$project_dir" "pr_open"
     _trigger_reviewer_background "$project_dir"
   fi
-  # Stay in test_fixing if still failing — next tick will retry.
-  # No check_soft_pause here: test-fix retries are part of the current task's
-  # phase, not new work. A soft pause here would stop the retries from ever
-  # completing.
+  # If the tests still fail, stay in test_fixing and retry on the next tick.
+  # Skip check_soft_pause here because retries to fix test failures belong
+  # to the current phase of the task. A soft pause here would prevent
+  # the retries from completing.
 }
 
 # --- pr_open: check background test gate, wait for review ---
 
-# Handle pr_open: check if background test gate completed, act on result.
+# In pr_open, check whether the background test gate has finished and act on its result.
 _handle_pr_open() {
   local project_dir="$1"
 
@@ -601,14 +601,14 @@ _handle_pr_open() {
     return 0
   fi
 
-  # No result file yet — test gate still running.
+  # If there is no result file yet, the test gate is still running.
   if ! has_test_gate_result "$project_dir"; then
     log_msg "$project_dir" "DEBUG" \
       "Background test gate still running — staying in pr_open"
     return 0
   fi
 
-  # Result file exists — read and consume it.
+  # Read the test gate result, then clear the result file.
   local test_result=0
   read_test_gate_result "$project_dir" || test_result=$?
   clear_test_gate_result "$project_dir"
@@ -626,7 +626,7 @@ _handle_pr_open() {
   { read -r task_number; read -r pr_number; } \
     < <(_read_task_and_pr "$project_dir")
 
-  # Save test output so fixer/test-fixer can include it in their prompts.
+  # Save the test output for the fixer and test-fixer prompts.
   save_task_test_output "$project_dir" "$task_number" || true
 
   post_test_failure_comment "$project_dir" "$pr_number" "$test_result"
@@ -639,14 +639,14 @@ _handle_pr_open() {
 
 # --- reviewed: check for clean reviews, spawn fixer if needed ---
 
-# Handle reviewed: skip fixer on clean reviews, otherwise spawn fixer.
+# In reviewed, skip the fixer if all reviews are clean. Otherwise, spawn the fixer.
 _handle_reviewed() {
   local project_dir="$1"
   local task_number pr_number
   { read -r task_number; read -r pr_number; } \
     < <(_read_task_and_pr "$project_dir")
 
-  # Verify PR is still open before spawning fixer.
+  # Verify that the PR is still open before spawning the fixer.
   local pr_check=0
   _validate_pr_state "$project_dir" "$pr_number" || pr_check=$?
   if [[ "$pr_check" -eq 1 ]]; then
@@ -656,7 +656,7 @@ _handle_reviewed() {
     update_status "$project_dir" "merged"
     return
   elif [[ "$pr_check" -eq 2 ]]; then
-    # PR closed and reopen failed — try to create a new PR if branch exists.
+    # The closed PR could not be reopened. If the branch still exists, try to create a new PR.
     log_msg "$project_dir" "WARNING" \
       "PR #${pr_number} closed and cannot be reopened"
     write_state "$project_dir" "pr_number" "0"
@@ -680,14 +680,14 @@ _handle_reviewed() {
         return
       fi
     fi
-    # Branch gone or PR creation failed — full reset.
+    # Reset the status to pending if the branch is gone or PR creation failed.
     log_msg "$project_dir" "WARNING" \
       "Resetting to pending for task ${task_number}"
     update_status "$project_dir" "pending"
     return
   fi
 
-  # Check if all reviews were clean (no issues found).
+  # Check whether all reviews reported no issues.
   if _all_reviews_clean_from_json "$project_dir" "$pr_number"; then
     log_msg "$project_dir" "INFO" \
       "All reviews clean for task ${task_number} — skipping fixer"
@@ -696,7 +696,7 @@ _handle_reviewed() {
     return
   fi
 
-  # Record SHA before fixer for push verification.
+  # Record the remote SHA before the fixer runs so we can verify the push.
   local branch_name
   branch_name="$(build_branch_name "$task_number")"
   local sha_before
@@ -706,10 +706,10 @@ _handle_reviewed() {
   record_phase_transition "$project_dir" "reviewed"
   update_status "$project_dir" "fixing"
 
-  # Verify task content hasn't changed since branch creation.
+  # Verify that the task content has not changed since branch creation.
   _check_task_content_hash "$project_dir" "$task_number"
 
-  # Resolve the effective working directory (worktree or project_dir).
+  # Resolve the task's working directory (worktree or project_dir).
   local work_dir
   work_dir="$(resolve_task_dir "$project_dir" "$task_number")"
   if [[ ! -d "$work_dir" ]]; then
@@ -718,7 +718,7 @@ _handle_reviewed() {
     return 1
   fi
 
-  # Spawn fixer agent (blocking). Stderr captured for network error detection.
+  # Spawn the fixer agent and wait for it to finish. Capture stderr to detect network errors.
   _timer_start
   local fixer_exit=0
   run_fixer "$project_dir" "$task_number" "$pr_number" "$work_dir" \
@@ -730,12 +730,12 @@ _handle_reviewed() {
 
   _handle_fixer_result "$project_dir" "$task_number" "$pr_number" "$fixer_exit"
 
-  # Soft pause: stop after phase completion, don't start new work.
+  # On a soft pause, finish the current phase and stop before starting new work.
   check_soft_pause "$project_dir"
 }
 
-# Attempt a fallback push from the task directory when the stop hook push failed.
-# Tries task_dir first (worktree), falls back to project_dir.
+# If the stop hook failed to push, try pushing from the task directory.
+# Try task_dir (the worktree) first and fall back to project_dir.
 _attempt_fallback_push() {
   local task_dir="$1"
   local project_dir="$2"
@@ -756,8 +756,8 @@ _attempt_fallback_push() {
   fi
 }
 
-# Process fixer result: verify push, run post-fix tests (skipped if fixer
-# produced no output).
+# Verify the fixer's push, then run the post-fix tests.
+# Skip the tests if the fixer produced no output.
 _handle_fixer_result() {
   local project_dir="$1"
   local task_number="$2"
@@ -769,11 +769,11 @@ _handle_fixer_result() {
   local branch_name
   branch_name="$(build_branch_name "$task_number")"
 
-  # Resolve worktree path — postfix tests write artifacts here.
+  # Resolve the worktree path where postfix tests write artifacts.
   local task_dir
   task_dir="$(resolve_task_dir "$project_dir" "$task_number")"
 
-  # Verify fixer pushed.
+  # Verify that the fixer pushed its commits.
   _timer_start
   local fixer_pushed=true
   if ! verify_fixer_push "$project_dir" "$branch_name" "$sha_before"; then
@@ -781,10 +781,10 @@ _handle_fixer_result() {
     log_msg "$project_dir" "WARNING" \
       "Fixer did not push for task ${task_number}"
 
-    # Fallback: attempt explicit push from the worktree/project dir.
+    # Try pushing explicitly from the worktree or project directory.
     _attempt_fallback_push "$task_dir" "$project_dir"
 
-    # Re-verify after fallback push.
+    # Verify the push again after the fallback attempt.
     if verify_fixer_push "$project_dir" "$branch_name" "$sha_before"; then
       fixer_pushed=true
       log_msg "$project_dir" "INFO" \
@@ -793,30 +793,30 @@ _handle_fixer_result() {
   fi
   _timer_log "$project_dir" "push verification"
 
-  # Fail-fast: skip postfix when fixer produced no commits on the remote.
-  # SHA unchanged means the merger would review stale code — never run postfix.
+  # Skip postfix if the fixer added no commits to the remote branch.
+  # If the SHA is unchanged, the merger would review stale code.
   if [[ "$fixer_pushed" = "false" ]]; then
     log_msg "$project_dir" "WARNING" \
       "Fixer produced no output (SHA unchanged) — skipping postfix verification"
-    # Still post fixer result comment for PR visibility. Pass "skipped" so the
-    # comment shows postfix was not run, avoiding stale test gate artifacts.
+    # Still post the fixer's result on the PR. Pass "skipped" so the comment
+    # shows that postfix did not run and omits stale test gate artifacts.
     post_fixer_result_comment "$project_dir" "$pr_number" \
       "$sha_before" "skipped" "$task_number"
-    # Use main retry budget (not test_fix_retries, which is reserved for the
-    # fix-tests agent inside postfix), so empty fixer runs do not use up the
-    # retries of the unrelated postfix test-fix loop.
+    # Count empty fixer runs against the main retry budget.
+    # Reserve test_fix_retries for the fix-tests agent in postfix so empty
+    # fixer runs do not reduce the retries available to fix test failures.
     _retry_or_diagnose "$project_dir" "$task_number" "fixing"
     return
   fi
 
-  # Run post-fix verification (tests). Stderr captured for network error detection.
+  # Run the post-fix tests. Capture stderr to detect network errors.
   local postfix_exit=0
   run_postfix_verification "$project_dir" "$task_number" \
     "$pr_number" "$sha_before" >/dev/null 2>"$(_last_error_file "$project_dir")" || postfix_exit=$?
   _timer_log "$project_dir" "post-fix tests"
-  # Test metrics already accumulated inside run_postfix_verification.
+  # run_postfix_verification has already accumulated the test metrics.
 
-  # Post fixer result comment on the PR.
+  # Post the fixer's result as a PR comment.
   local is_tests_passed="false"
   [[ "$postfix_exit" -eq "$POSTFIX_PASS" ]] && is_tests_passed="true"
   post_fixer_result_comment "$project_dir" "$pr_number" \
@@ -827,7 +827,7 @@ _handle_fixer_result() {
     record_phase_transition "$project_dir" "fixing"
     update_status "$project_dir" "fixed"
   else
-    # Tests still failing — check if test fix retries are exhausted.
+    # Tests still fail. Check whether any test fix retries remain.
     local test_fix_retries
     test_fix_retries="$(get_test_fix_retries "$project_dir")"
     local max_test_fix="${AUTOPILOT_MAX_TEST_FIX_RETRIES:-3}"
@@ -840,9 +840,9 @@ _handle_fixer_result() {
   fi
 }
 
-# --- fixing: crash recovery if process died mid-fixer ---
+# --- fixing: recover if the process crashed while the fixer ran ---
 
-# Handle fixing state on a fresh tick — retry as fixer first, then fall back.
+# If a new tick starts in fixing, retry the fixer first, then fall back to the full coder.
 _handle_fixing() {
   local project_dir="$1"
   local task_number pr_number
@@ -856,7 +856,7 @@ _handle_fixing() {
     "Crash recovery: found fixing state on fresh tick for task ${task_number}"
 
   if [[ "$fixer_retries" -ge "$max_fixer" ]]; then
-    # Fixer retries exhausted — fall back to full coder via crash recovery.
+    # The fixer has no retries left. Use crash recovery to run the full coder.
     log_msg "$project_dir" "WARNING" \
       "Fixer retries exhausted (${fixer_retries}/${max_fixer}) — falling back to full coder"
     reset_fixer_retries "$project_dir"
@@ -864,7 +864,7 @@ _handle_fixing() {
     return
   fi
 
-  # First fixer crash — retry as fixer by going back to reviewed.
+  # After the first fixer crash, return to reviewed to retry the fixer.
   increment_fixer_retries "$project_dir"
   log_msg "$project_dir" "INFO" \
     "Retrying as fixer (attempt $((fixer_retries + 1))/${max_fixer}) for task ${task_number}"
@@ -882,7 +882,7 @@ _is_diff_reduction_active() {
   [[ "$active" == "true" ]]
 }
 
-# Re-check diff size after fixer addressed diff-reduction review comments.
+# Recheck the diff size after the fixer addresses the diff-reduction review comments.
 _handle_diff_reduction_recheck() {
   local project_dir="$1"
   local pr_number="$2"
@@ -894,14 +894,14 @@ _handle_diff_reduction_recheck() {
   check_diff_still_oversized "$project_dir" "$pr_number" || check_rc=$?
 
   if [[ "$check_rc" -eq 2 ]]; then
-    # gh failure — skip this tick, don't clear state.
+    # If gh fails, skip this tick without clearing the state.
     log_msg "$project_dir" "WARNING" \
       "Could not check diff size for PR #${pr_number} — will retry next tick"
     return
   fi
 
   if [[ "$check_rc" -eq 0 ]]; then
-    # Diff still too large — check retry budget.
+    # The diff is still too large. Check whether any retries remain.
     if [[ "$retry_count" -ge "$max_retries" ]]; then
       log_msg "$project_dir" "CRITICAL" \
         "Diff reduction retries exhausted (${retry_count}/${max_retries}) for PR #${pr_number} — pausing"
@@ -911,7 +911,7 @@ _handle_diff_reduction_recheck() {
       reset_diff_reduction_retries "$project_dir"
       return
     fi
-    # Retry: go back to pr_open for another diff-reduction review cycle.
+    # Return to pr_open for another diff-reduction review.
     log_msg "$project_dir" "WARNING" \
       "Diff still oversized after fix (attempt ${retry_count}/${max_retries}) — retrying diff-reduction"
     update_status "$project_dir" "pr_open"
@@ -919,7 +919,7 @@ _handle_diff_reduction_recheck() {
     return
   fi
 
-  # Diff is now under the limit — clear diff-reduction state and run normal review.
+  # The diff is now under the limit. Clear the diff-reduction state and run a normal review.
   log_msg "$project_dir" "INFO" \
     "Diff reduced successfully — transitioning to pr_open for normal review"
   write_state "$project_dir" "diff_reduction_active" ""
@@ -930,7 +930,7 @@ _handle_diff_reduction_recheck() {
 
 # --- fixed: tests pass, spawn merger ---
 
-# Handle fixed: check for conflicts, verify tests, spawn merger.
+# In fixed, check for conflicts, verify the tests and start the merger.
 _handle_fixed() {
   local project_dir="$1"
   local task_number pr_number
@@ -943,27 +943,27 @@ _handle_fixed() {
     return
   fi
 
-  # Pre-merge conflict check and auto-rebase attempt.
+  # Check for conflicts before merging and try to rebase automatically.
   _timer_start
   if ! resolve_pre_merge_conflicts "$project_dir" "$task_number" \
     "$pr_number"; then
     log_msg "$project_dir" "WARNING" \
       "Pre-merge conflict resolution failed for task ${task_number}"
-    # Clear clean-review status so fixer is forced to run on next tick.
-    # Without this, _handle_reviewed would see clean reviews and skip
-    # the fixer, creating an infinite fixed↔reviewed loop.
+    # Clear the clean-review status so the fixer runs on the next tick.
+    # Otherwise, _handle_reviewed would skip the fixer and the status
+    # would alternate indefinitely between fixed and reviewed.
     _clear_reviewed_status "$project_dir" "$pr_number"
     update_status "$project_dir" "reviewed"
     return
   fi
   _timer_log "$project_dir" "pre-merge conflict check"
 
-  # Pre-merge test verification: skip if fixer already verified this SHA.
+  # Skip pre-merge tests if the fixer already verified this SHA.
   if ! _run_pre_merge_tests "$project_dir" "$task_number"; then
     return
   fi
 
-  # Extract task description for merger context.
+  # Extract the task description for the merger.
   local tasks_file
   tasks_file="$(detect_tasks_file "$project_dir")" || true
   local task_description=""
@@ -975,7 +975,7 @@ _handle_fixed() {
 
   record_phase_transition "$project_dir" "fixed"
 
-  # Spawn merger agent (blocking).
+  # Start the merger agent and wait for it to finish.
   _timer_start
   local merger_exit=0
   run_merger "$project_dir" "$task_number" "$pr_number" \
@@ -988,11 +988,11 @@ _handle_fixed() {
   _handle_merger_result "$project_dir" "$task_number" \
     "$pr_number" "$merger_exit"
 
-  # Soft pause: stop after phase completion, don't start new work.
+  # A soft pause stops the pipeline after this phase, before new work starts.
   check_soft_pause "$project_dir"
 }
 
-# Run pre-merge test verification, skipping if SHA already verified.
+# Run pre-merge tests unless the current SHA has already been verified.
 _run_pre_merge_tests() {
   local project_dir="$1"
   local task_number="$2"
@@ -1001,7 +1001,7 @@ _run_pre_merge_tests() {
   local task_dir
   task_dir="$(resolve_task_dir "$project_dir" "$task_number")"
 
-  # If the fixer's post-fix verification already passed at this SHA, skip.
+  # Skip pre-merge tests if the fixer's post-fix verification passed at this SHA.
   if is_sha_verified "$task_dir"; then
     log_msg "$project_dir" "INFO" \
       "Tests already verified at current SHA — skipping pre-merge test run for task ${task_number}"
@@ -1015,7 +1015,7 @@ _run_pre_merge_tests() {
   local test_exit=0
   run_test_gate "$task_dir" || test_exit=$?
 
-  # Record test suite metrics (duration + counts).
+  # Record the test suite duration and test counts.
   record_test_gate_metrics "$project_dir" "$task_dir" "$task_number" "$test_exit"
 
   case "$test_exit" in
@@ -1039,14 +1039,14 @@ _run_pre_merge_tests() {
 
 # --- merging: merger running, with crash recovery ---
 
-# Handle merging state: route to merge retry if in progress, else crash recovery.
+# In merging, continue an active merge retry. Otherwise, run crash recovery.
 _handle_merging() {
   local project_dir="$1"
   local merge_count
   merge_count="$(get_merge_retries "$project_dir")"
 
   if [[ "$merge_count" -gt 0 ]]; then
-    # Active merge retry in progress — continue retrying, not crash recovery.
+    # A merge retry is in progress. Continue retrying and skip crash recovery.
     local task_number pr_number
     task_number="$(read_state "$project_dir" "current_task")"
     pr_number="$(read_state "$project_dir" "pr_number")"
@@ -1059,8 +1059,8 @@ _handle_merging() {
   _handle_crash_recovery "$project_dir" "merging"
 }
 
-# Process merger verdict: merge on approve, write hints on reject, retry merge on error,
-# return to the fixer when the make merge gate failed.
+# Merge on approval, write hints on rejection and retry the merge on error.
+# If the make merge gate fails, return to the fixer.
 _handle_merger_result() {
   local project_dir="$1"
   local task_number="$2"
@@ -1070,7 +1070,7 @@ _handle_merger_result() {
   _timer_start
   case "$merger_exit" in
     "$MERGER_APPROVE")
-      # Verify the PR was merged before transitioning.
+      # Verify that the PR was merged before changing the status.
       if ! _verify_pr_merged "$project_dir" "$pr_number"; then
         log_msg "$project_dir" "ERROR" \
           "Merger reported APPROVE but PR #${pr_number} is not merged — resetting to pending"
@@ -1101,9 +1101,9 @@ _handle_merger_result() {
   esac
 }
 
-# Return a PR whose make merge gate failed to the fixer, with the make merge
-# output as diagnosis hints. Each gate failure uses one task retry, so a gate
-# the fixer cannot pass ends in diagnosis instead of a fixer-merger loop.
+# If the make merge gate fails, return the PR to the fixer with the make merge
+# output as diagnosis hints. Each gate failure uses one task retry. When retries
+# run out, run diagnosis to prevent an endless loop between the fixer and merger.
 _handle_merge_gate_failure() {
   local project_dir="$1"
   local task_number="$2"
@@ -1141,7 +1141,7 @@ _is_draft_merge_error() {
     [[ "$recent_output" == *"Draft"*"pull request"* ]]
 }
 
-# Convert a draft PR to ready via gh pr ready.
+# Use gh pr ready to mark a draft PR as ready for review.
 _convert_draft_to_ready() {
   local project_dir="$1"
   local pr_number="$2"
@@ -1177,16 +1177,16 @@ _retry_merge_or_fallback() {
   local max_merge_retries="${AUTOPILOT_MAX_MERGE_RETRIES:-3}"
   local merge_retry_delay="${AUTOPILOT_MERGE_RETRY_DELAY:-5}"
 
-  # Check if the last failure was a "still a draft" error.
-  # If so, convert the PR to ready and reset merge retries instead of
-  # counting against the main retry budget.
+  # If the last failure was a "still a draft" error, mark the PR as ready for review.
+  # If that succeeds, reset the merge retries without counting the failure
+  # against the main retry limit.
   if _is_draft_merge_error "$project_dir"; then
     if _convert_draft_to_ready "$project_dir" "$pr_number"; then
       reset_merge_retries "$project_dir"
       update_status "$project_dir" "merging"
       return
     fi
-    # Conversion failed — fall through to normal retry logic.
+    # If conversion fails, continue with the normal retry logic.
     log_msg "$project_dir" "ERROR" \
       "Failed to convert draft PR #${pr_number} to ready — falling through"
   fi
@@ -1211,11 +1211,11 @@ _retry_merge_or_fallback() {
     return
   fi
 
-  # Wait for GitHub to compute mergeability if UNKNOWN.
+  # If the status is UNKNOWN, wait for GitHub to compute mergeability.
   local mergeable_status
   mergeable_status="$(_wait_for_mergeable "$project_dir" "$pr_number")"
 
-  # If PR has conflicts, attempt auto-rebase before merge.
+  # If the PR has conflicts, try to rebase automatically before merging.
   if [[ "$mergeable_status" == "$PR_MERGEABLE_CONFLICTING" ]]; then
     log_msg "$project_dir" "WARNING" \
       "PR #${pr_number} has conflicts — attempting auto-rebase before merge retry"
@@ -1249,7 +1249,7 @@ _retry_merge_or_fallback() {
     return
   fi
 
-  # Merge still failed — stay in merging state for the next tick to retry.
+  # The merge retry failed. Stay in merging to retry on the next tick.
   log_msg "$project_dir" "WARNING" \
     "Merge retry failed for PR #${pr_number} — will retry next tick"
   update_status "$project_dir" "merging"
@@ -1304,7 +1304,7 @@ _ensure_pr_open() {
     fi
   fi
 
-  # Convert a draft PR to ready.
+  # Mark a draft PR as ready for review.
   if [[ "$is_draft" == "true" ]]; then
     _convert_draft_to_ready "$project_dir" "$pr_number" || {
       log_msg "$project_dir" "WARNING" \
@@ -1313,8 +1313,8 @@ _ensure_pr_open() {
   fi
 }
 
-# Wait for GitHub to compute mergeability when status is UNKNOWN.
-# Echoes the resolved status (CLEAN, CONFLICTING, or UNKNOWN).
+# If the status is UNKNOWN, wait for GitHub to compute mergeability.
+# Print the resulting status (CLEAN, CONFLICTING, or UNKNOWN).
 _wait_for_mergeable() {
   local project_dir="$1"
   local pr_number="$2"
