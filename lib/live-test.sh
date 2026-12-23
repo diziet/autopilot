@@ -3,7 +3,7 @@
 # Creates a minimal Python project that autopilot can run against
 # to validate the full pipeline end-to-end.
 
-# Guard against double-sourcing.
+# Skip initialization if this script has already been sourced.
 [[ -n "${_AUTOPILOT_LIVE_TEST_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_LIVE_TEST_LOADED=1
 
@@ -93,7 +93,7 @@ venv/
 EOF
 }
 
-# Writes CLAUDE.md — minimal agent instructions.
+# Write minimal agent instructions to CLAUDE.md.
 _write_claude_md() {
   local dir="$1"
   cat > "$dir/CLAUDE.md" << 'EOF'
@@ -111,7 +111,7 @@ Pure Python math utility library. No frameworks, no dependencies beyond pytest.
 EOF
 }
 
-# Writes README.md — one-paragraph description.
+# Write a one-paragraph project description to README.md.
 _write_readme() {
   local dir="$1"
   cat > "$dir/README.md" << 'EOF'

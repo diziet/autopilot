@@ -2,11 +2,11 @@
 # Live test status display for Autopilot.
 # Reads run artifacts and displays progress, cost, and results.
 
-# Guard against double-sourcing.
+# Skip this file if the shell has already sourced it.
 [[ -n "${_AUTOPILOT_LIVE_TEST_STATUS_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_LIVE_TEST_STATUS_LOADED=1
 
-# Resolve an artifact file path, checking repo dir first then flat status dir.
+# Use repo/.autopilot/ for artifacts if the repo directory exists. Otherwise, use the status directory.
 _resolve_artifact_path() {
   local status_dir="$1"
   local filename="$2"
@@ -26,7 +26,7 @@ live_test_status() {
     return 0
   fi
 
-  # Prefer current, fall back to latest.
+  # Use current if the directory exists. Otherwise, use latest.
   local status_dir="$current_dir"
   [[ -d "$status_dir" ]] || status_dir="${LIVE_TEST_BASE_DIR}/latest"
 
@@ -42,7 +42,7 @@ _show_run_status() {
     echo "Run: $(<"${status_dir}/timestamp")"
   fi
 
-  # Check if process is still running.
+  # Check whether the live test process is still running.
   local is_running=0
   if [[ -f "${status_dir}/pid" ]]; then
     local pid
@@ -75,8 +75,8 @@ _show_run_status() {
     esac
   fi
 
-  # Summary file includes tasks, cost, and duration — no need for
-  # _show_task_progress or _show_cost_estimate when it exists.
+  # The summary file includes tasks, cost, and duration. If the file exists,
+  # skip _show_task_progress and _show_cost_estimate.
   local summary_file="${status_dir}/summary.txt"
   if [[ -f "$summary_file" ]]; then
     echo ""
@@ -120,7 +120,7 @@ _show_cost_estimate() {
 
 # --- Shared summary helpers for doctor/status integration ---
 
-# Read a field value from a summary.txt file. Returns "unknown" on missing/empty.
+# Read a field from summary.txt. Print "unknown" if the file is missing or the field is missing or empty.
 read_live_test_summary_field() {
   local summary_file="$1"
   local field_name="$2"
@@ -136,7 +136,7 @@ read_live_test_summary_field() {
   fi
 }
 
-# Read the timestamp from a live test run directory. Returns "unknown" if missing.
+# Read the timestamp from a live test run directory. Print "unknown" if the timestamp file is missing.
 read_live_test_timestamp() {
   local run_dir="$1"
   if [[ -f "${run_dir}/timestamp" ]]; then
