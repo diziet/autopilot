@@ -27,7 +27,7 @@ EXIT_LOCK_FAILED = 97
 
 
 def lock_path() -> Path:
-    """Return the lock file path: $AUTOPILOT_REPO_GATE_LOCK, else $TMPDIR/<LOCK_NAME>."""
+    """Return $AUTOPILOT_REPO_GATE_LOCK if set and nonempty, otherwise $TMPDIR/<LOCK_NAME>."""
     override = os.environ.get(LOCK_ENV)
     if override:
         return Path(override)
@@ -45,7 +45,7 @@ def _read_holder(handle: int) -> str:
 
 @contextmanager
 def gate_lock() -> Iterator[None]:
-    """Hold the gate lock for the block; print a waiting line while queued."""
+    """Hold the gate lock for the block. Print a message if the process has to wait."""
     if os.environ.get(HELD_ENV):
         yield
         return

@@ -13,20 +13,20 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-# The *.md files no test reads: a PR that changes only these skips test-tooling and check.
-# Other *.md files run the full gate. The bats tests read prompts/, reviewers/ and examples/, and
-# the daemon sends prompts/ and reviewers/ to models, copies examples/ and parses tasks.md.
+# A PR that changes only these *.md files skips test-tooling and check because no test reads them.
+# Changes to other *.md files require the full gate. The bats tests read prompts/, reviewers/ and
+# examples/. The daemon sends prompts/ and reviewers/ to models, copies examples/ and parses tasks.md.
 DOCS_ONLY_FILES = frozenset({"README.md", "CLAUDE.md"})
 DOCS_ONLY_DIR = "docs/"
 
 
 class MergeRefusalError(Exception):
-    """A guard refused the merge; the message says why. Always fails closed."""
+    """The message explains why a guard blocked the merge. The guard always fails closed."""
 
 
 @dataclass(frozen=True)
 class PullRequest:
-    """The fields of `gh pr view` the merge path reads."""
+    """The `gh pr view` fields that the merge script reads."""
 
     number: int
     head_ref: str
@@ -39,7 +39,7 @@ class PullRequest:
 def run(
     args: list[str], cwd: Path, check: bool = True
 ) -> subprocess.CompletedProcess[str]:
-    """Run a command capturing text output; raise on failure when `check`."""
+    """Run a command and capture text output. Raise an exception on failure if `check` is true."""
     return subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=check)
 
 
@@ -49,7 +49,7 @@ def git(cwd: Path, *args: str) -> str:
 
 
 def refuse_dirty_tree(cwd: Path) -> None:
-    """Refuse when the invoking tree has modified or untracked files."""
+    """Refuse the merge if the invoking worktree has modified or untracked files."""
     status = git(cwd, "status", "--porcelain", "--untracked-files=all")
     if status:
         raise MergeRefusalError(
@@ -72,7 +72,7 @@ def refuse_divergent_main(cwd: Path) -> None:
 
 
 def fetch_pull_request(number: int, cwd: Path) -> PullRequest:
-    """Look the PR up with gh and require it to be OPEN against main."""
+    """Look up the PR with gh and require its state to be OPEN and its base branch to be main."""
     result = run(
         [
             "gh",
@@ -104,7 +104,7 @@ def fetch_pull_request(number: int, cwd: Path) -> PullRequest:
 
 
 def remote_branch_sha(cwd: Path, branch: str) -> str | None:
-    """SHA of origin/<branch> as of the last fetch, or None when origin lacks it."""
+    """Return the SHA of origin/<branch> at the last fetch, or None if origin lacks the branch."""
     result = run(
         ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"],
         cwd,
@@ -147,12 +147,12 @@ def temp_worktree(repo: Path, base_sha: str) -> Iterator[Path]:
     finally:
         run(["git", "worktree", "remove", "--force", str(tree)], repo, check=False)
         run(["git", "worktree", "prune"], repo, check=False)
-        # The branch holds only the preview merge commit, so -D loses nothing.
+        # The preview merge commit is the branch's only unique commit, so -D discards no other work.
         run(["git", "branch", "-D", branch], repo, check=False)
 
 
 def preview_merge(tree: Path, head_sha: str) -> None:
-    """Run `git merge --no-ff head_sha` in the preview tree; on failure, refuse and say why."""
+    """Run `git merge --no-ff head_sha` in the preview tree. If it fails, refuse the merge and explain why."""
     result = run(["git", "merge", "--no-ff", "--no-edit", head_sha], tree, check=False)
     if result.returncode == 0:
         return
@@ -160,10 +160,10 @@ def preview_merge(tree: Path, head_sha: str) -> None:
 
 
 def describe_failed_merge(tree: Path, result: subprocess.CompletedProcess[str]) -> str:
-    """Name the unmerged paths in `tree`, else relay git's own message; never empty.
+    """List unmerged paths in `tree` or use Git's message if there are none. Never return an empty string.
 
-    git writes `CONFLICT (...)` lines to stdout and errors such as an unknown SHA
-    to stderr, and a non-conflict failure leaves no unmerged paths at all.
+    Git writes `CONFLICT (...)` lines to stdout and errors such as an unknown SHA to stderr.
+    A failure unrelated to conflicts leaves no unmerged paths.
     """
     conflicts = git(tree, "diff", "--name-only", "--diff-filter=U")
     if conflicts:
@@ -193,7 +193,7 @@ def is_docs_only(paths: list[str]) -> bool:
 
 
 def merge_via_gh(pr: PullRequest, owner: str, cwd: Path) -> None:
-    """The repo tooling's only `gh pr merge` call. lib/merger.sh has its own, for task PRs."""
+    """Only this function calls `gh pr merge` in the repo tooling. lib/merger.sh calls it separately for task PRs."""
     subject = f"Merge pull request #{pr.number} from {owner}/{pr.head_ref}"
     result = run(
         [
