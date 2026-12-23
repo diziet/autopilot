@@ -21,7 +21,7 @@ readonly _DISCUSSION_MAX_LINES=2000
 
 # --- PR Discussion Fetching ---
 
-# Fetch issue-level comments on a PR with timestamps.
+# Fetch the PR's issue-level comments and their timestamps.
 fetch_pr_discussion() {
   local project_dir="${1:-.}"
   local pr_number="$2"
