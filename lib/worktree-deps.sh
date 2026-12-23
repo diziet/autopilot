@@ -9,8 +9,8 @@ readonly _AUTOPILOT_WORKTREE_DEPS_LOADED=1
 # shellcheck source=lib/state.sh
 source "${BASH_SOURCE[0]%/*}/state.sh"
 
-# A Makefile line that defines a setup rule: `setup` is one of the targets before the first colon.
-# It does not match recipe lines, comments, `setup :=` variables, or names such as `setuptools`.
+# Match a Makefile rule if `setup` is one of the targets before the first colon.
+# Exclude recipe lines, comments, `setup :=` variables, and names such as `setuptools`.
 readonly _MAKE_SETUP_RULE_RE='^([^[:space:]#:=][^#:=]*[[:space:]])?setup([[:space:]][^#:=]*)?::?([^:=]|$)'
 
 # Detect the Node.js package manager from lockfiles.
@@ -35,13 +35,13 @@ _install_node_deps() {
   (cd "$worktree_path" && "${pm}" install 2>&1)
 }
 
-# Find a setup rule by reading the Makefile text: make -pq still runs $(shell) and remakes includes.
+# Read the Makefile text to find a setup rule. make -pq still runs $(shell) and remakes included files.
 _has_make_setup_target() {
   local makefile="$1/Makefile"
   [[ -f "$makefile" ]] && grep -Eq "$_MAKE_SETUP_RULE_RE" "$makefile"
 }
 
-# Install Python deps with the repo's make setup if its Makefile has one, else python3 -m venv.
+# If the Makefile defines a setup rule, run make setup to install Python dependencies. Otherwise, use python3 -m venv.
 _install_python_deps() {
   local project_dir="$1"
   local worktree_path="$2"
@@ -98,16 +98,16 @@ _handle_setup_failure() {
   return 0
 }
 
-# Detect project types and install dependencies in a worktree.
-# Runs all matching installers (not mutually exclusive).
-# Returns 0 on success, 1 on failure.
+# Detect project types and install dependencies in the worktree.
+# Run every installer that matches the project files.
+# Return 0 on success or 1 on failure.
 install_worktree_deps() {
   local project_dir="$1"
   local worktree_path="$2"
   local is_optional="${AUTOPILOT_WORKTREE_SETUP_OPTIONAL:-false}"
   local custom_cmd="${AUTOPILOT_WORKTREE_SETUP_CMD:-}"
 
-  # Auto-detect and install based on project files (all matching ecosystems).
+  # Install dependencies for every project type detected from the project files.
   if [[ -f "${worktree_path}/package.json" ]]; then
     if ! _install_node_deps "$project_dir" "$worktree_path"; then
       _handle_setup_failure "$project_dir" "$is_optional" "dependency install" || return 1
@@ -133,7 +133,7 @@ install_worktree_deps() {
     fi
   fi
 
-  # Run custom setup command if configured.
+  # Run the custom setup command if one is configured.
   if [[ -n "$custom_cmd" ]]; then
     log_msg "$project_dir" "INFO" "Running custom worktree setup: ${custom_cmd}"
     if ! (cd "$worktree_path" && bash -c "$custom_cmd" 2>&1); then

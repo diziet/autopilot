@@ -17,9 +17,9 @@ source "${BASH_SOURCE[0]%/*}/hooks.sh"
 
 # --- Auth Pre-Check ---
 
-# Check if a Claude account is authenticated by running a lightweight probe.
+# Run a lightweight probe to check whether a Claude account is authenticated.
 # Args: [config_dir]
-# Returns: 0 if authenticated, 1 if auth failed.
+# Returns: 0 if authentication succeeds, 1 if authentication fails.
 check_claude_auth() {
   local config_dir="${1:-}"
   local claude_cmd="${AUTOPILOT_CLAUDE_CMD:-claude}"
@@ -77,10 +77,10 @@ _create_pause_file() {
   echo "$reason" > "$pause_file"
 }
 
-# Resolve config dir with auth check and optional fallback.
+# Check authentication for the primary account and use the fallback if enabled and needed.
 # Args: primary_config_dir agent_label project_dir
-# Prints the resolved config dir to stdout (may differ from primary on fallback).
-# Returns: 0 on success, 1 if all accounts fail auth.
+# Print the selected account's config directory to stdout.
+# Returns: 0 on success, 1 if authentication fails for all accounts tried.
 resolve_config_dir_with_fallback() {
   local primary_dir="$1"
   local agent_label="$2"
@@ -122,7 +122,7 @@ resolve_config_dir_with_fallback() {
     return 0
   fi
 
-  # Both accounts failed — create PAUSE file.
+  # Both accounts failed authentication. Create the PAUSE file to pause the pipeline.
   log_msg "$project_dir" "CRITICAL" \
     "All Claude accounts failed auth — pipeline paused. Re-authenticate and remove PAUSE to resume."
   _create_pause_file "$project_dir" \
@@ -132,10 +132,10 @@ resolve_config_dir_with_fallback() {
 
 # --- Internal Helpers ---
 
-# Populate _BASE_CMD_ARGS array with the base Claude command parts.
-# Reads from AUTOPILOT_CLAUDE_CMD, AUTOPILOT_CLAUDE_FLAGS, AUTOPILOT_CLAUDE_MODEL,
-# AUTOPILOT_CLAUDE_EFFORT, AUTOPILOT_CLAUDE_OUTPUT_FORMAT.
-# Caller must declare: local -a _BASE_CMD_ARGS=()
+# Store the base Claude command and its arguments in _BASE_CMD_ARGS.
+# Read AUTOPILOT_CLAUDE_CMD, AUTOPILOT_CLAUDE_FLAGS, AUTOPILOT_CLAUDE_MODEL,
+# AUTOPILOT_CLAUDE_EFFORT, and AUTOPILOT_CLAUDE_OUTPUT_FORMAT.
+# The caller must declare local -a _BASE_CMD_ARGS=()
 _build_base_cmd_args() {
   local cmd="${AUTOPILOT_CLAUDE_CMD:-claude}"
   local flags="${AUTOPILOT_CLAUDE_FLAGS:-}"
@@ -159,7 +159,7 @@ _build_base_cmd_args() {
     _BASE_CMD_ARGS+=("--model" "$model")
   fi
 
-  # Append effort level if configured (empty defers to the account's settings.json).
+  # If effort is empty, omit --effort so the account's settings.json applies.
   if [[ -n "$effort" ]]; then
     _BASE_CMD_ARGS+=("--effort" "$effort")
   fi
@@ -169,12 +169,12 @@ _build_base_cmd_args() {
 
 # --- Per-Step Model Resolution ---
 
-# Look up a persona's model in the AUTOPILOT_REVIEWER_MODELS map.
+# Look up a persona's model in AUTOPILOT_REVIEWER_MODELS.
 # The map is a comma-separated list of persona=model pairs (e.g.
-# "security=sonnet,design=opus"). Echoes the matching model, or empty if the
-# persona is absent. The map is validated and normalized once at config load
-# (_validate_reviewer_models_map in lib/config.sh), so it contains only
-# well-formed entries here and this lookup logs no warnings. Bash 3.2 compatible.
+# "security=sonnet,design=opus"). Print the matching model or nothing if
+# the persona is absent. At config load, _validate_reviewer_models_map in
+# lib/config.sh validates and normalizes the map once. All entries are valid,
+# so this lookup logs no warnings. The lookup works in Bash 3.2.
 _lookup_reviewer_model_map() {
   local persona="$1"
   local map="${AUTOPILOT_REVIEWER_MODELS:-}"
@@ -197,10 +197,10 @@ _lookup_reviewer_model_map() {
   return 0
 }
 
-# Resolve the effective model for an agent step.
-# Resolution: per-persona (reviewer only) > per-agent > global AUTOPILOT_CLAUDE_MODEL.
+# Select the model for an agent step.
+# Precedence: persona (reviewer only) > agent > global AUTOPILOT_CLAUDE_MODEL.
 # Args: agent [persona]
-# Echoes the resolved model, or empty to let the CLI default apply.
+# Print the selected model or an empty string to use the CLI default.
 resolve_agent_model() {
   local agent="$1"
   local persona="${2:-}"
@@ -226,9 +226,9 @@ resolve_agent_model() {
 
 # --- Command Construction ---
 
-# Build a display string of the Claude CLI command from config.
-# Intended for logging and display, not direct execution.
-# Outputs: space-separated command string to stdout.
+# Build the Claude CLI command from the configuration.
+# Print the command to stdout with spaces between arguments.
+# Use the string only for logging and display. Do not execute it.
 build_claude_cmd() {
   local -a _BASE_CMD_ARGS=()
   _build_base_cmd_args
@@ -237,8 +237,8 @@ build_claude_cmd() {
 
 # --- JSON Output Parsing ---
 
-# Parse Claude JSON output to extract the .result text field.
-# Reads from stdin if no argument, or from a file path argument.
+# Extract the .result text field from Claude's JSON output.
+# Read from the specified file or from stdin if the caller omits the path.
 extract_claude_text() {
   local input_file="${1:-}"
   local json_content
@@ -271,7 +271,7 @@ extract_claude_text() {
 
 # --- Prompt File Reading ---
 
-# Read a prompt template file from disk. Shared by coder, fixer, etc.
+# The coder, fixer, and other agents use this function to read prompt templates from disk.
 _read_prompt_file() {
   local prompt_file="$1"
   local project_dir="${2:-.}"
@@ -286,13 +286,13 @@ _read_prompt_file() {
 
 # --- Resolved Model Extraction ---
 
-# Extract the resolved Claude model from an agent output JSON file.
-# Prefers the .modelUsage object keys (e.g. "claude-opus-4-8"), falling back to
-# a top-level .model string. Echoes the model (or empty if file/field missing).
-# The optional mode arg controls how multiple .modelUsage keys are rendered:
-#   "all" (default) joins every key in alphabetical order, for log lines;
-#   "primary" takes only the first key in insertion order, for the PR footer,
-#   so the footer names the primary model and not a subagent's.
+# Extract the resolved Claude model from an agent's JSON output file.
+# Use the .modelUsage keys (e.g. "claude-opus-4-8") or, if unavailable,
+# the top-level .model string. Print an empty string if the file or model is missing.
+# The optional mode argument controls which .modelUsage keys to print.
+#   "all" (default) joins all keys in alphabetical order for log lines.
+#   "primary" uses the first key in insertion order so the PR footer names
+#   the primary model instead of a subagent's model.
 _extract_resolved_model() {
   local output_file="$1"
   local mode="${2:-all}"
@@ -347,13 +347,13 @@ _resolve_effort_level() {
   echo "$effort"
 }
 
-# Map an agent label to the config dir the agent ran under, mirroring
-# the spawn sites. Reviewer/merger agents use AUTOPILOT_REVIEWER_CONFIG_DIR;
-# all others (Coder, Fixer, FixTests, spec review) use AUTOPILOT_CODER_CONFIG_DIR.
-# Matches both casings: _log_agent_result passes capitalized labels ("Coder",
-# "Merger"), while build_model_attribution passes lowercase filename-prefix
-# labels ("reviewer-<persona>", "merger").
-# Echoes the resolved config dir (may be empty if the var is unset).
+# Map the agent label to the config directory used to start the agent.
+# Reviewer and merger agents use AUTOPILOT_REVIEWER_CONFIG_DIR.
+# All others (Coder, Fixer, FixTests, spec review) use AUTOPILOT_CODER_CONFIG_DIR.
+# Accept both label formats. _log_agent_result passes capitalized labels
+# ("Coder", "Merger"). build_model_attribution passes lowercase filename
+# prefixes ("reviewer-<persona>", "merger").
+# Echo the config directory or an empty string if the variable is unset.
 # Args: agent_label
 _resolve_agent_config_dir() {
   local agent_label="$1"
@@ -383,7 +383,7 @@ build_model_attribution() {
   local task_number="$3"
   local verb="$4"
 
-  # No task number ⇒ no log to resolve and no AUTOPILOT_CLAUDE_MODEL fallback.
+  # Without a task number, skip both the log lookup and the AUTOPILOT_CLAUDE_MODEL fallback.
   if [[ -z "$task_number" ]]; then
     return 0
   fi
@@ -401,8 +401,8 @@ build_model_attribution() {
     return 0
   fi
 
-  # Resolve effort from the agent's own config dir so the footer reports the
-  # effort the agent ran under (matching the .autopilot log line).
+  # Read the effort level from the agent's config directory so the footer
+  # matches the effort used for the run and recorded in the .autopilot log.
   local effort agent_config_dir
   agent_config_dir="$(_resolve_agent_config_dir "$agent_label")"
   effort="$(_resolve_effort_level "$agent_config_dir")"
@@ -466,10 +466,10 @@ _log_agent_result() {
 
 # --- Claude Execution ---
 
-# Run Claude with timeout and CLAUDECODE isolation.
+# Run Claude with a timeout and isolate it from CLAUDECODE.
 # Args: timeout_seconds prompt [config_dir] [extra_args...]
-# Prints the output file path to stdout; Claude's stderr goes to "${output_file}.err".
-# Returns: Claude's exit code (or 124 on timeout).
+# Print the output file path to stdout. Write Claude's stderr to "${output_file}.err".
+# Returns: Claude's exit code or 124 on timeout.
 run_claude() {
   local timeout_seconds="$1"
   local prompt="$2"
@@ -514,11 +514,11 @@ run_claude() {
 
 # --- Claude Run-and-Extract Lifecycle ---
 
-# Run Claude and extract text from response in a single call.
-# Handles the common pattern: run_claude -> check exit -> extract_claude_text -> cleanup.
+# Run Claude and extract the response text in one call.
+# Call run_claude, check its exit code, call extract_claude_text, then clean up.
 # Args: timeout_seconds prompt [config_dir] [extra_args...]
-# Prints extracted text to stdout (empty on failure).
-# Returns: 0 on success, 1 on Claude failure or empty response.
+# Print the extracted text to stdout. Print nothing on failure.
+# Returns: 0 on success or 1 if Claude fails or the response is empty.
 _run_claude_and_extract() {
   local timeout_seconds="$1"
   local prompt="$2"
@@ -546,7 +546,7 @@ _run_claude_and_extract() {
 
 # --- Agent Output Saving ---
 
-# Save agent output JSON for future session resume lookups.
+# Save the agent's JSON output so callers can look up the session to resume.
 _save_agent_output() {
   local project_dir="$1"
   local agent_name="$2"
@@ -564,9 +564,9 @@ _save_agent_output() {
 
 # --- Session Detection ---
 
-# Derive the Claude project session directory for a given config and work dir.
-# Claude stores session files at: {config_dir}/projects/{slug}/{session}.jsonl
-# The slug is the absolute work dir path with slashes replaced by dashes (leading dash stripped).
+# Derive Claude's project session directory from the config and working directories.
+# Claude stores sessions in {config_dir}/projects/{slug}/{session}.jsonl
+# To form the slug, replace slashes in the absolute working directory path with dashes and remove the leading dash.
 _get_claude_session_dir() {
   local config_dir="$1"
   local work_dir="$2"
@@ -576,7 +576,7 @@ _get_claude_session_dir() {
     config_dir="${CLAUDE_CONFIG_DIR:-${HOME}/.claude}"
   fi
 
-  # Derive project slug: absolute path, slashes to dashes, strip leading dash.
+  # To form the project slug, replace slashes in the absolute path with dashes and remove the leading dash.
   local abs_path slug
   abs_path="$(cd "$work_dir" 2>/dev/null && pwd)" || abs_path="$work_dir"
   slug="${abs_path//\//-}"
@@ -585,8 +585,8 @@ _get_claude_session_dir() {
   echo "${config_dir}/projects/-${slug}"
 }
 
-# Snapshot existing .jsonl files in the session directory.
-# Prints newline-separated list of filenames to stdout.
+# Record which .jsonl files exist in the session directory.
+# Print one filename per line to stdout.
 _snapshot_session_files() {
   local session_dir="$1"
 
@@ -604,8 +604,8 @@ _snapshot_session_files() {
   return 0
 }
 
-# Detect a new session .jsonl file that appeared after the snapshot.
-# Runs in the background, writes session ID to a result file.
+# Detect a session .jsonl file that appeared after the snapshot.
+# Run in the background and write the session ID to a result file.
 # Args: session_dir snapshot_file result_file project_dir agent_label task_number
 #   [max_wait] (seconds, default 5)
 _detect_new_session_file() {
@@ -632,7 +632,7 @@ _detect_new_session_file() {
       [[ -e "$f" ]] || continue
       filename="$(basename "$f")"
       if ! grep -qxF "$filename" "$snapshot_file" 2>/dev/null; then
-        # Extract session ID (UUID stem without .jsonl extension).
+        # Remove the .jsonl extension to get the session ID (UUID).
         local session_id="${filename%.jsonl}"
         echo "$session_id" > "$result_file"
         log_msg "$project_dir" "INFO" \
@@ -651,7 +651,7 @@ _detect_new_session_file() {
 
 # Install the Stop hooks (lint, test, push), run Claude, then remove the hooks.
 # Args: project_dir config_dir agent_label task_number timeout prompt [extra_args...]
-# Echoes output file path to stdout. Returns Claude's exit code.
+# Print the output file path to stdout. Return Claude's exit code.
 _run_agent_with_hooks() {
   local project_dir="$1"
   local config_dir="$2"
@@ -664,7 +664,7 @@ _run_agent_with_hooks() {
   local extra_context="${_AGENT_EXTRA_CONTEXT:-}"
   local work_dir="${_AGENT_WORK_DIR:-$project_dir}"
 
-  # Install hooks before spawning (use work_dir so lint/test run in worktree).
+  # Install hooks before starting Claude. Use work_dir so lint and tests run in the worktree.
   install_hooks "$work_dir" "$config_dir" || {
     log_msg "$project_dir" "WARNING" "Failed to install hooks for ${agent_label}"
   }
@@ -672,14 +672,14 @@ _run_agent_with_hooks() {
   log_msg "$project_dir" "INFO" \
     "Spawning ${agent_label} for task ${task_number} (timeout=${timeout_seconds}s)"
 
-  # Snapshot session files before spawn for new-session detection.
+  # Record existing session files before starting the agent so we can detect a new session.
   local _session_dir _snapshot_file _session_result_file _detect_pid=""
   _session_dir="$(_get_claude_session_dir "$config_dir" "$work_dir")"
   _snapshot_file="$(mktemp "${TMPDIR:-/tmp}/autopilot-sess-snap.XXXXXX")"
   _session_result_file="$(mktemp "${TMPDIR:-/tmp}/autopilot-sess-res.XXXXXX")"
   _snapshot_session_files "$_session_dir" > "$_snapshot_file"
 
-  # Capture real wall-clock time around the agent invocation.
+  # Measure the elapsed wall-clock time for the agent run.
   local _wall_start _wall_end _wall_sec
   _wall_start="$(date +%s)"
 
@@ -695,13 +695,13 @@ _run_agent_with_hooks() {
   _wall_end="$(date +%s)"
   _wall_sec=$(( _wall_end - _wall_start ))
 
-  # Write real wall time for metrics recording (lowercase label to match _record_agent_usage).
+  # Save elapsed wall-clock time for metrics. Use a lowercase label to match _record_agent_usage.
   local _lower_label
   _lower_label="$(printf '%s' "$agent_label" | tr '[:upper:]' '[:lower:]')"
   mkdir -p "${project_dir}/.autopilot/logs"
   echo "$_wall_sec" > "${project_dir}/.autopilot/logs/${_lower_label}-task-${task_number}.walltime"
 
-  # Wait for session detection background process to finish, then clean up.
+  # Wait for the background session check to finish before removing its temporary files.
   if [[ -n "$_detect_pid" ]]; then
     wait "$_detect_pid" 2>/dev/null || true
   fi

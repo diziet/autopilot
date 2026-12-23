@@ -5,7 +5,7 @@
 # as context.
 # Session resume is opt-in via AUTOPILOT_FIXER_RESUME_SESSION=true.
 
-# Guard against double-sourcing.
+# Prevent this file from being sourced twice.
 [[ -n "${_AUTOPILOT_FIXER_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_FIXER_LOADED=1
 
@@ -26,11 +26,11 @@ source "${BASH_SOURCE[0]%/*}/test-output.sh"
 # shellcheck source=lib/fixer-diagnostics.sh
 source "${BASH_SOURCE[0]%/*}/fixer-diagnostics.sh"
 
-# Directory where prompts/ lives (relative to this script's location).
+# Locate prompts/ relative to this script.
 _FIXER_LIB_DIR="${BASH_SOURCE[0]%/*}"
 _FIXER_PROMPTS_DIR="${_FIXER_LIB_DIR}/../prompts"
 
-# get_repo_slug() comes from lib/git-ops.sh.
+# lib/git-ops.sh defines get_repo_slug().
 
 # --- Review Comment Fetching ---
 
@@ -48,7 +48,7 @@ fetch_review_comments() {
 
   local output=""
 
-  # Fetch PR review bodies (formal reviews with body text).
+  # Fetch the body text of formal PR reviews.
   local reviews
   reviews="$(_fetch_pr_reviews "$repo" "$pr_number" "$timeout_gh")"
   if [[ -n "$reviews" ]]; then
@@ -68,7 +68,7 @@ ${inline}
 "
   fi
 
-  # Fetch issue-level comments, where the autopilot reviewer posts its reviews.
+  # The autopilot reviewer posts its reviews as issue-level comments.
   local issue_comments
   issue_comments="$(_fetch_issue_comments "$repo" "$pr_number" "$timeout_gh")"
   if [[ -n "$issue_comments" ]]; then
@@ -129,19 +129,19 @@ consume_diagnosis_hints() {
   fi
 }
 
-# _extract_session_id, _resolve_session_id, _check_session_not_found and
-# _delete_stale_session_files live in lib/fixer-diagnostics.sh.
+# lib/fixer-diagnostics.sh defines _extract_session_id, _resolve_session_id,
+# _check_session_not_found and _delete_stale_session_files.
 
 # --- Branch Commit Summary ---
 
 # Gather commit messages from the PR branch since it diverged from the target branch.
-# Uses origin/<branch_name> so it works regardless of what's checked out locally.
+# Use origin/<branch_name> so the local checkout does not affect the result.
 gather_branch_commits() {
   local work_dir="${1:-.}"
   local branch_name="${2:-}"
   local target_branch="${AUTOPILOT_TARGET_BRANCH:-}"
 
-  # Determine the base branch to diff against.
+  # Determine the base branch for the diff.
   if [[ -z "$target_branch" ]]; then
     target_branch="$(git -C "$work_dir" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null \
       | sed 's|refs/remotes/origin/||')" || true
@@ -276,9 +276,9 @@ run_fixer() {
   local config_dir="${AUTOPILOT_CODER_CONFIG_DIR:-}"
   local retry_delay="${AUTOPILOT_FIXER_RETRY_DELAY:-30}"
 
-  # Resolve the fixer's model (per-step override > global). Bash dynamic scoping
-  # makes this local visible in _build_base_cmd_args for the health check and
-  # both spawns.
+  # The fixer's per-step model override takes precedence over the global model.
+  # Bash dynamic scoping lets _build_base_cmd_args read this local variable
+  # during the health check and both agent launches.
   local AUTOPILOT_MODEL_OVERRIDE
   # shellcheck disable=SC2034  # Read via dynamic scoping in _build_base_cmd_args
   AUTOPILOT_MODEL_OVERRIDE="$(resolve_agent_model fixer)"
@@ -306,7 +306,7 @@ run_fixer() {
   local diagnosis_hints=""
   diagnosis_hints="$(consume_diagnosis_hints "$project_dir" "$task_number")"
 
-  # Get repo slug for the prompt.
+  # Get the repo slug for the prompt.
   local repo
   repo="$(get_repo_slug "$project_dir")" || repo="unknown"
 
@@ -320,7 +320,7 @@ run_fixer() {
       "Including PR discussion in fixer context for PR #${pr_number}"
   fi
 
-  # Read saved test output for inclusion in fixer prompt.
+  # Read the saved test output for the fixer prompt.
   local test_output=""
   test_output="$(read_task_test_output "$project_dir" "$task_number")"
   if [[ -n "$test_output" ]]; then
@@ -328,7 +328,7 @@ run_fixer() {
       "Including failing test output in fixer prompt for task ${task_number}"
   fi
 
-  # Gather branch commit messages for cold-start context.
+  # Gather branch commit messages to give the fixer context on a cold start.
   local commit_summary=""
   commit_summary="$(gather_branch_commits "$work_dir" "$branch_name")"
   if [[ -n "$commit_summary" ]]; then
@@ -336,7 +336,7 @@ run_fixer() {
       "Including branch commit summary in fixer prompt for task ${task_number}"
   fi
 
-  # Pre-assemble optional context sections, then build the full prompt.
+  # Build the optional context sections before assembling the full prompt.
   local context_sections
   context_sections="$(build_fixer_context_sections \
     "$diagnosis_hints" "$discussion" "$test_output" "$commit_summary")"
@@ -352,10 +352,10 @@ run_fixer() {
   log_msg "$project_dir" "INFO" \
     "METRICS: fixer prompt size ~${prompt_bytes} bytes (${prompt_est_tokens} est. tokens)"
 
-  # Health check: validate prompt and config dir before spawning.
+  # Validate the prompt and config directory before starting the fixer.
   _fixer_health_check "$project_dir" "$user_prompt" "$config_dir" || return 1
 
-  # Resolve session resume — only when AUTOPILOT_FIXER_RESUME_SESSION is true.
+  # Look for a session to resume only when AUTOPILOT_FIXER_RESUME_SESSION is true.
   local extra_args=()
   local resume_session="${AUTOPILOT_FIXER_RESUME_SESSION:-false}"
   local resume_result session_id resume_source
@@ -399,7 +399,7 @@ run_fixer() {
         "Session ${session_id} not found — falling back to cold start"
       _delete_stale_session_files "$project_dir" "$task_number"
 
-      # Rebuild extra_args with system prompt instead of --resume.
+      # Rebuild extra_args with the system prompt instead of --resume.
       local system_prompt
       system_prompt="$(_read_prompt_file \
         "${_FIXER_PROMPTS_DIR}/fix-and-merge.md" "$project_dir")" || {
@@ -409,11 +409,11 @@ run_fixer() {
       }
       extra_args=("--system-prompt" "$system_prompt")
 
-      # Clean up the failed attempt's output files (after prompt read succeeds,
-      # so the error path above still returns a valid file path).
+      # Delete the failed attempt's output files only after reading the prompt succeeds.
+      # If the read fails, the error path above must still return a valid file path.
       rm -f "$output_file" "${output_file}.err"
 
-      # Re-run with a new session; this does not use a retry.
+      # Run the fixer again with a new session. This attempt does not count as a retry.
       exit_code=0
       output_file="$(_AGENT_EXTRA_CONTEXT="PR #${pr_number}" \
         _AGENT_WORK_DIR="$work_dir" \
@@ -423,13 +423,13 @@ run_fixer() {
     fi
   fi
 
-  # Post-fixer diagnostics: log exit code, output size, JSON validity.
+  # After the fixer exits, log its exit code, output size and whether the JSON is valid.
   _log_fixer_diagnostics "$project_dir" "$task_number" "$exit_code" "$output_file"
 
-  # Preserve stderr to logs when fixer produced 0 output.
+  # Save stderr in the logs when the fixer produces 0 bytes of output.
   _preserve_fixer_stderr "$project_dir" "$task_number" "$output_file"
 
-  # If the fixer produced 0 output, wait before the next attempt.
+  # If the fixer produces 0 bytes of output, wait before the next attempt.
   _fixer_empty_output_backoff "$project_dir" "$output_file" "$retry_delay"
 
   # Save output as fixer JSON for session resume on next iteration.
@@ -439,7 +439,7 @@ run_fixer() {
   return "$exit_code"
 }
 
-# Save fixer output for future session resume lookups.
+# Save the fixer's output so later runs can find the session to resume.
 _save_fixer_output() {
   _save_agent_output "$1" "fixer" "$2" "$3"
 }

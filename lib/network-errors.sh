@@ -3,7 +3,7 @@
 # Provides _is_network_error() to distinguish transient network failures
 # from real task failures, so network errors do not use up the retry budget.
 
-# Guard against double-sourcing.
+# Skip this file if the shell has already sourced it.
 [[ -n "${_AUTOPILOT_NETWORK_ERRORS_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_NETWORK_ERRORS_LOADED=1
 
@@ -13,8 +13,8 @@ _is_network_error() {
 
   [[ -z "$failure_output" ]] && return 1
 
-  # Patterns that indicate a network/connectivity failure.
-  # Checked against log output from gh, git, or claude CLI.
+  # Check log output from gh, git, or the claude CLI for these patterns.
+  # A match indicates a network failure.
   local patterns=(
     "Could not resolve host"
     "Connection refused"

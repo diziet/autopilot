@@ -9,15 +9,15 @@ readonly _AUTOPILOT_GH_LOADED=1
 # shellcheck source=lib/state.sh
 source "${BASH_SOURCE[0]%/*}/state.sh"
 
-# Run a command capturing stderr and logging it on failure.
-# Stdout passes through for command substitution. On non-zero exit, logs stderr via log_msg.
+# Run a command and capture stderr. Leave stdout unchanged for command substitution.
+# If the command exits with a non-zero status, log stderr via log_msg.
 # Usage: _run_with_stderr_capture <project_dir> [--level LEVEL] <command> [args...]
 #   --level LEVEL  Log level for stderr output (default: ERROR).
 _run_with_stderr_capture() {
   local project_dir="$1"
   shift
 
-  # Parse optional --level flag (defaults to ERROR).
+  # Parse the optional --level flag. The default is ERROR.
   local _log_level="ERROR"
   if [[ "${1:-}" == "--level" ]]; then
     _log_level="$2"

@@ -2,11 +2,11 @@
 # Live test orchestration for Autopilot.
 # Manages the full lifecycle: scaffold, run autopilot loop, collect results.
 
-# Guard against double-sourcing.
+# Skip this file if the shell has already sourced it.
 [[ -n "${_AUTOPILOT_LIVE_TEST_RUN_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_LIVE_TEST_RUN_LOADED=1
 
-# Resolve lib dir once using parameter expansion (avoids 8 subshell spawns).
+# Resolve the lib directory once with parameter expansion to avoid starting 8 subshells.
 _LIVE_TEST_RUN_DIR="${BASH_SOURCE[0]%/*}"
 
 # shellcheck source=lib/live-test.sh
@@ -21,16 +21,16 @@ source "${_LIVE_TEST_RUN_DIR}/live-test-status.sh"
 # shellcheck source=lib/live-test-report.sh
 source "${_LIVE_TEST_RUN_DIR}/live-test-report.sh"
 
-# Global timeout for the entire live test run (seconds).
+# Timeout for the entire live test run in seconds.
 readonly LIVE_TEST_TIMEOUT_SECONDS=3600
 
 # Cadence between dispatch/review cycles (seconds).
 readonly LIVE_TEST_TICK_INTERVAL=15
 
-# Max consecutive tick failures before aborting the loop.
+# Maximum number of consecutive tick failures before the loop stops.
 readonly _LIVE_TEST_MAX_CONSECUTIVE_FAILURES=10
 
-# Base directory for all live test artifacts (overridable for testing).
+# Base directory for all live test artifacts. Tests can override this value.
 LIVE_TEST_BASE_DIR="${LIVE_TEST_BASE_DIR:-.autopilot/live-test}"
 readonly LIVE_TEST_BASE_DIR
 
@@ -53,18 +53,18 @@ run_live_test() {
     _setup_github_remote "$repo_dir" "$timestamp"
   fi
 
-  # Save flags for cleanup/status.
+  # Save the flags for cleanup and status.
   echo "github=${flag_github}" > "${run_dir}/flags"
   echo "keep=${flag_keep}" >> "${run_dir}/flags"
   echo "$timestamp" > "${run_dir}/timestamp"
 
-  # Symlink current -> this run.
+  # Make current a symlink to this run's directory.
   ln -sfn "$(cd "$run_dir" && pwd)" "${LIVE_TEST_BASE_DIR}/current"
 
   _start_background "$run_dir" "$repo_dir" "$lib_dir" "$flag_keep"
 }
 
-# Scaffold the test repo, git init, and make initial commit.
+# Scaffold the test repo, run git init, and create the initial commit.
 _init_test_repo() {
   local repo_dir="$1"
   scaffold_test_repo "$repo_dir"
@@ -103,7 +103,7 @@ _write_test_config() {
   fi
 }
 
-# Create GitHub remote repo if needed and push initial commit.
+# Create the GitHub remote repo if it does not exist, then push the initial commit.
 _setup_github_remote() {
   local repo_dir="$1"
   local timestamp="$2"
@@ -116,14 +116,14 @@ _setup_github_remote() {
   local repo_name="autopilot-live-test"
   local full_name="${LIVE_TEST_GITHUB_ORG}/${repo_name}"
 
-  # Create repo if it doesn't exist.
+  # Create the repo if it does not exist.
   if ! gh repo view "$full_name" >/dev/null 2>&1; then
     gh repo create "$full_name" --private --confirm >/dev/null 2>&1 || true
   fi
 
   (
     cd "$repo_dir" || return 1
-    # Duplicate remote is expected on reruns.
+    # On reruns, the origin remote may already exist.
     git remote add origin "https://github.com/${full_name}.git" 2>/dev/null || true
     if ! git push -u origin main -q 2>&1; then
       echo "Error: failed to push to ${full_name}" >&2
@@ -161,7 +161,7 @@ _start_background() {
   echo "Live test started (PID ${bg_pid}). Run \`autopilot live-test status\` to check progress."
 }
 
-# Background loop: runs dispatch and review on the test repo.
+# Run dispatch and review on the test repo in a background loop.
 _live_test_loop() {
   local run_dir="$1"
   local repo_dir="$2"
@@ -184,14 +184,14 @@ _live_test_loop() {
     local now
     now="$(date +%s)"
 
-    # Check global timeout.
+    # Check whether the live test has timed out.
     if [[ "$now" -ge "$end_time" ]]; then
       echo "TIMEOUT: live test exceeded ${LIVE_TEST_TIMEOUT_SECONDS}s"
       echo 2 > "$exit_code_file"
       exit 2
     fi
 
-    # Run one dispatch tick, tracking consecutive failures.
+    # Run one dispatch tick and track consecutive failures.
     local tick_failed=0
     if ! "$dispatch_cmd" "$repo_dir"; then
       tick_failed=1
@@ -213,7 +213,7 @@ _live_test_loop() {
       consecutive_failures=0
     fi
 
-    # Check if all tasks have reached merged status.
+    # Check whether all tasks have merged.
     if _all_tasks_completed "$repo_dir"; then
       echo "All tasks completed successfully."
       echo 0 > "$exit_code_file"
@@ -230,7 +230,7 @@ _on_loop_exit() {
   local repo_dir="$2"
   local flag_keep="$3"
 
-  # If exit_code was not written by the loop, capture the exit status.
+  # If the loop did not write exit_code, save the exit status.
   local trap_exit_code=$?
   if [[ ! -f "${run_dir}/exit_code" ]]; then
     echo "$trap_exit_code" > "${run_dir}/exit_code"
@@ -239,7 +239,7 @@ _on_loop_exit() {
   local exit_code
   exit_code="$(<"${run_dir}/exit_code")"
 
-  # Validate results and generate report.
+  # Validate the results and generate the report.
   validate_live_test "$run_dir" "$repo_dir" "$exit_code" || true
 
   _copy_artifacts "$run_dir" "$repo_dir"
@@ -264,7 +264,7 @@ _all_tasks_completed() {
   [[ "$merged_count" -ge "$total_tasks" ]]
 }
 
-# Count the number of tasks in the tasks file.
+# Count tasks in tasks.md.
 _count_tasks() {
   local repo_dir="$1"
   local tasks_file="${repo_dir}/tasks.md"
@@ -279,7 +279,7 @@ _count_tasks() {
   echo "${count:-0}"
 }
 
-# Copy files from source_dir to dest_dir if they exist.
+# Copy each file from source_dir to dest_dir if the source file exists.
 _copy_if_exists() {
   local src_dir="$1" dest_dir="$2"
   shift 2
@@ -291,7 +291,7 @@ _copy_if_exists() {
   done
 }
 
-# Copy key artifacts to the latest/ directory for post-cleanup access.
+# Copy key artifacts to latest/ so they remain available after cleanup.
 _copy_artifacts() {
   local run_dir="$1"
   local repo_dir="$2"
@@ -313,7 +313,7 @@ live_test_clean() {
     return 0
   fi
 
-  # Kill running process if any.
+  # Stop the live test process if it is still running.
   local pid_file="${LIVE_TEST_BASE_DIR}/current/pid"
   if [[ -f "$pid_file" ]]; then
     local pid

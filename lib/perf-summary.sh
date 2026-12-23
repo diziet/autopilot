@@ -3,7 +3,7 @@
 # Formats a markdown table from agent output JSON and phase timing CSV,
 # then posts it as a PR comment. Best-effort: a failure logs a warning and is not fatal.
 
-# Guard against double-sourcing.
+# Skip this file if the shell has already sourced it.
 [[ -n "${_AUTOPILOT_PERF_SUMMARY_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_PERF_SUMMARY_LOADED=1
 
@@ -25,7 +25,7 @@ _format_number() {
   echo "$num" | sed -e :a -e 's/\(.*[0-9]\)\([0-9]\{3\}\)/\1,\2/;ta'
 }
 
-# Format milliseconds as human-readable seconds (e.g. 900000 -> 900s).
+# Format milliseconds as whole seconds (e.g. 900000 -> 900s).
 _format_ms_as_sec() {
   local ms="$1"
   if [[ "$ms" == "0" || -z "$ms" ]]; then echo "0s"; return; fi
@@ -51,8 +51,8 @@ _format_sec_duration() {
 
 # --- Agent JSON extraction ---
 
-# Extract usage fields from an agent output JSON file into a table row.
-# Delegates to _parse_agent_json from metrics.sh for the actual parsing.
+# Extract usage fields from an agent's JSON output file into a table row.
+# Call _parse_agent_json from metrics.sh to parse the file.
 # Outputs: wall|api|turns|in|out|cache_read|cache_create|cost|reasoning
 _extract_agent_row() {
   _parse_agent_json "$1"
@@ -60,7 +60,7 @@ _extract_agent_row() {
 
 # --- Table row formatting ---
 
-# Format one agent phase row as a markdown table line.
+# Format one agent phase as a Markdown table row.
 _format_phase_row() {
   local label="$1" raw_data="$2" retries="$3"
   if [[ -z "$raw_data" ]]; then return 1; fi
@@ -104,7 +104,7 @@ _extract_task_description() {
     echo "Task ${task_number}"
     return
   fi
-  # Strip a leading "### " or "## " heading prefix.
+  # Remove "### " or "## " from the start of the heading.
   heading="${heading#\#\#\# }"
   heading="${heading#\#\# }"
   echo "$heading"
@@ -129,7 +129,7 @@ _read_phase_timing() {
 
 # --- Main summary builder ---
 
-# Build the performance summary markdown table for a task.
+# Build a Markdown table that summarizes the task's performance.
 build_performance_summary() {
   local project_dir="$1" task_number="$2"
   local logs_dir="${project_dir}/.autopilot/logs"
@@ -150,7 +150,7 @@ build_performance_summary() {
   retry_count="$(_validate_int "$(read_state "$project_dir" "retry_count")")"
   test_fix_retries="$(_validate_int "$(read_state "$project_dir" "test_fix_retries")")"
 
-  # Read phase timing for test gate row.
+  # Read phase timing for the test gate row.
   local phase_timing test_fix_sec
   phase_timing="$(_read_phase_timing "$project_dir" "$task_number")" || phase_timing="0|0|0|0|0|0"
   # shellcheck disable=SC2034
@@ -220,7 +220,7 @@ ${row}"
   table="${table}
 | **Total** | **${total_wall_fmt}** | — | **${total_turns}** | **$(_format_number "$total_in")** | **$(_format_number "$total_out")** | **$(_format_number "$total_reasoning")** | **$(_format_number "$total_cache_r")** | **$(_format_number "$total_cache_c")** | **${total_retries}** | **\$${total_cost}** |"
 
-  # Footnote: the reasoning split is an estimate, not an API-reported value.
+  # Explain in a footnote that the API does not report the reasoning token count, so the summary estimates it.
   table="${table}
 
 _Reason (est) = output − round(${_VISIBLE_TOKENS_PER_CHAR} × visible chars); thinking tokens aren't reported by the API and are estimated._"
@@ -241,7 +241,7 @@ _accumulate_totals() {
   total_cache_c=$(( total_cache_c + cache_c ))
   total_reasoning=$(( total_reasoning + reason_tok ))
   total_retries=$(( total_retries + retries ))
-  # awk adds the cost, because bash arithmetic has no floating point.
+  # Use awk to add the cost because Bash arithmetic accepts only integers.
   total_cost="$(awk '{printf "%.2f", $1 + $2}' <<< "$total_cost $cost")" || true
 }
 
@@ -277,7 +277,7 @@ _aggregate_reviewer_data() {
 
 # --- Post to GitHub ---
 
-# Post performance summary as a PR comment. Best-effort, non-fatal.
+# Post the performance summary as a PR comment. Continue if posting fails.
 post_performance_summary() {
   local project_dir="$1" task_number="$2" pr_number="$3"
   local repo
@@ -305,7 +305,7 @@ post_performance_summary() {
   fi
 }
 
-# Spawn performance summary posting in background (non-blocking).
+# Post the performance summary in the background without blocking the caller.
 post_performance_summary_bg() {
   local project_dir="$1" task_number="$2" pr_number="$3"
   (

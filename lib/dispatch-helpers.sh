@@ -4,7 +4,7 @@
 # retry/diagnosis logic, PR number extraction, clean review checks,
 # and background reviewer triggering.
 
-# Guard against double-sourcing.
+# Prevent the shell from sourcing this file twice.
 [[ -n "${_AUTOPILOT_DISPATCH_HELPERS_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_DISPATCH_HELPERS_LOADED=1
 
@@ -35,7 +35,7 @@ source "${BASH_SOURCE[0]%/*}/pr-comments.sh"
 # --- State Reading Helpers ---
 
 # Read current_task and pr_number from state in a single jq call.
-# Callers destructure with: { read -r task_number; read -r pr_number; } < <(...)
+# Callers read both values with { read -r task_number; read -r pr_number; } < <(...)
 _read_task_and_pr() {
   local project_dir="$1"
   read_state_multi "$project_dir" "current_task" "pr_number"
@@ -43,19 +43,19 @@ _read_task_and_pr() {
 
 # --- merged: record metrics, generate summary, advance task ---
 
-# Handle merged: acquire finalize lock, record metrics, advance task.
+# In merged, acquire the finalize lock, record metrics and advance to the next task.
 _handle_merged() {
   local project_dir="$1"
 
-  # Acquire finalize lock to prevent concurrent ticks from double-advancing.
+  # Acquire the finalize lock so concurrent ticks cannot advance the task twice.
   if ! acquire_lock "$project_dir" "finalize"; then
     log_msg "$project_dir" "WARNING" \
       "Finalize lock held by another tick — skipping _handle_merged"
     return 0
   fi
 
-  # Guard: only proceed if status is still merged (another code path
-  # may have changed the status outside the finalize lock).
+  # Proceed only if the status is still merged. Another code path may have
+  # changed the status without acquiring the finalize lock.
   local current_status
   current_status="$(read_state "$project_dir" "status")"
   if [[ "$current_status" != "merged" ]]; then
@@ -65,12 +65,12 @@ _handle_merged() {
     return 0
   fi
 
-  # Run finalization; release lock regardless of success or failure.
+  # Release the lock whether finalization succeeds or fails.
   local finalize_rc=0
   _finalize_merged_task "$project_dir" || finalize_rc=$?
   release_lock "$project_dir" "finalize"
 
-  # Stop between tasks when soft-paused (finish current merge, then halt).
+  # On a soft pause, finish the current merge and stop before the next task.
   if [[ "$finalize_rc" -eq 0 ]]; then
     check_soft_pause "$project_dir"
   fi
@@ -78,7 +78,7 @@ _handle_merged() {
   return "$finalize_rc"
 }
 
-# Perform the actual merged-state finalization: metrics, summary, advance.
+# Record metrics, generate the summary and advance to the next task.
 _finalize_merged_task() {
   local project_dir="$1"
   local task_number pr_number
@@ -115,20 +115,20 @@ _finalize_merged_task() {
   }
   _timer_log "$project_dir" "metrics recording"
 
-  # Generate task summary in the background (non-blocking).
+  # Generate the task summary in the background.
   local task_title=""
   task_title="$(resolve_task_title "$project_dir" "$task_number")" || true
   generate_task_summary_bg "$project_dir" "$task_number" \
     "$pr_number" "$task_title"
   _timer_log "$project_dir" "summary generation"
 
-  # Post performance summary in background (non-blocking).
+  # Post the performance summary in the background.
   post_performance_summary_bg "$project_dir" "$task_number" "$pr_number"
 
-  # Post agent session summary comment (non-blocking, best-effort).
+  # Try to post the agent session summary as a comment without blocking.
   post_session_summary_comment "$project_dir" "$pr_number" "$task_number"
 
-  # Check for completion of any previous background spec review.
+  # Check whether a previous background spec review has finished.
   check_spec_review_completion "$project_dir" || true
 
   # Launch spec review asynchronously if interval reached.
@@ -141,7 +141,7 @@ _finalize_merged_task() {
     }
   fi
 
-  # All data extracted — safe to remove worktree now (best-effort).
+  # All data has been extracted. Try to remove the worktree.
   cleanup_task_worktree "$project_dir" "$task_number" || \
     log_msg "$project_dir" "WARNING" \
       "Worktree cleanup failed for task ${task_number}"
@@ -154,7 +154,7 @@ _finalize_merged_task() {
     log_msg "$project_dir" "WARNING" \
       "Stale worktree cleanup failed after task ${task_number}"
 
-  # Pull latest main so the next task branches from up-to-date code.
+  # Pull the latest changes from main so the next task branches from updated code.
   local new_status
   new_status="$(read_state "$project_dir" "status")"
   if [[ "$new_status" == "pending" ]]; then
@@ -162,7 +162,7 @@ _finalize_merged_task() {
   fi
 }
 
-# Pull latest main branch so next task branches from up-to-date code.
+# Pull the latest changes from main so the next task branches from updated code.
 _pull_main_after_merge() {
   local project_dir="$1"
   local target
@@ -184,7 +184,7 @@ _pull_main_after_merge() {
     "Pulled latest ${target} after merge — ready for next task"
 }
 
-# Advance current_task and transition to pending or completed.
+# Advance current_task and set the status to pending or completed.
 _advance_task() {
   local project_dir="$1"
   local task_number="$2"
@@ -223,13 +223,13 @@ _advance_task() {
 
 # --- completed: terminal state ---
 
-# Pull from origin main if idle long enough, so remotely-added tasks are detected.
+# After the idle interval, pull from origin main to detect tasks added remotely.
 _maybe_pull_idle_repo() {
   local project_dir="$1"
   local interval="${AUTOPILOT_IDLE_PULL_INTERVAL:-300}"
   local timestamp_file="${project_dir}/.autopilot/last-idle-pull"
 
-  # Read last pull epoch (0 if file missing or unreadable).
+  # Read the last pull time in seconds since the epoch. Use 0 if the file is missing or unreadable.
   local last_pull=0
   if [[ -f "$timestamp_file" ]]; then
     last_pull="$(<"$timestamp_file")" 2>/dev/null || last_pull=0
@@ -238,7 +238,7 @@ _maybe_pull_idle_repo() {
   local now
   now="$(date +%s)"
 
-  # Skip if interval hasn't elapsed.
+  # Skip the pull if the interval has not elapsed.
   if (( now - last_pull < interval )); then
     return 0
   fi
@@ -259,11 +259,11 @@ _maybe_pull_idle_repo() {
     log_msg "$project_dir" "WARNING" "Idle pull: git pull failed — continuing"
   fi
 
-  # Update timestamp regardless of success/failure.
+  # Update the timestamp whether the pull succeeds or fails.
   echo "$now" > "$timestamp_file"
 }
 
-# Handle completed: re-scan tasks file for new tasks, resume if found.
+# In completed, scan the tasks file again and resume if it contains new tasks.
 _handle_completed() {
   local project_dir="$1"
 
@@ -273,7 +273,7 @@ _handle_completed() {
   local current_task
   current_task="$(read_state "$project_dir" "current_task")"
 
-  # Guard against empty or non-numeric current_task (corrupted state).
+  # Treat an empty or non-numeric current_task as corrupted state.
   if [[ ! "$current_task" =~ ^[0-9]+$ ]]; then
     log_msg "$project_dir" "ERROR" \
       "Invalid current_task value '${current_task}' in completed state"
@@ -282,7 +282,7 @@ _handle_completed() {
 
   local tasks_file
   if ! tasks_file="$(detect_tasks_file "$project_dir" 2>/dev/null)"; then
-    # Distinguish missing file from detection error by checking common paths.
+    # Check common paths to distinguish a missing tasks file from a detection error.
     if [[ -n "${AUTOPILOT_TASKS_FILE:-}" && \
           -e "${project_dir}/${AUTOPILOT_TASKS_FILE}" ]]; then
       log_msg "$project_dir" "ERROR" \
@@ -303,8 +303,8 @@ _handle_completed() {
     return 0
   fi
 
-  # Only resume if total_tasks increased beyond the high-water mark
-  # recorded when the pipeline last entered completed state.
+  # Resume only if total_tasks exceeds the count recorded when the pipeline
+  # last entered the completed state.
   local completed_at
   completed_at="$(read_state "$project_dir" "completed_at_total")"
   if [[ "$completed_at" =~ ^[0-9]+$ ]] \
@@ -364,13 +364,13 @@ _handle_crash_recovery() {
   _retry_or_diagnose "$project_dir" "$task_number" "$state_name"
 }
 
-# Retry the current task or run diagnosis if retries exhausted.
+# Retry the current task or run diagnosis if no retries remain.
 _retry_or_diagnose() {
   local project_dir="$1"
   local task_number="$2"
   local current_state="$3"
 
-  # Check if the failure was a network error before counting against budget.
+  # Check for a network error before counting the failure against the task retry limit.
   local recent_output
   recent_output="$(_get_recent_failure_output "$project_dir")"
   if _is_network_error "$recent_output"; then
@@ -378,7 +378,7 @@ _retry_or_diagnose() {
     return
   fi
 
-  # Non-network error — reset network retry counter and cooldown.
+  # If the error was unrelated to the network, reset the network retry counter and clear the cooldown.
   reset_network_retries "$project_dir"
   clear_network_cooldown "$project_dir"
 
@@ -391,7 +391,7 @@ _retry_or_diagnose() {
     return
   fi
 
-  # Save failure context for the retry coder before incrementing.
+  # Save failure context for the next coder run before incrementing the retry count.
   _save_coder_retry_hints "$project_dir" "$task_number"
 
   # Still have retries — increment and go back to pending.
@@ -413,12 +413,12 @@ _retry_or_diagnose() {
     return
   fi
 
-  # Transition back to pending for a fresh coder run.
+  # Set the state to pending to start a new coder run.
   update_status "$project_dir" "pending"
 }
 
-# Handle a network error: skip retry increment, or pause if exhausted.
-# Retries 1-2 are immediate (next tick). Retry 3+ sets a 5-minute cooldown.
+# Network errors do not count toward the regular retry limit. Pause when network retries run out.
+# Retries 1-2 run on the next tick. Retry 3 and later retries set a 5-minute cooldown.
 _handle_network_retry() {
   local project_dir="$1"
   local task_number="$2"
@@ -454,11 +454,11 @@ _handle_network_retry() {
       "Network error (retry ${new_count}/${max_network}) — immediate retry (task ${task_number})"
   fi
 
-  # Transition back to pending so the next tick retries the task.
+  # Set the state to pending so the next tick retries the task.
   update_status "$project_dir" "pending"
 }
 
-# Run diagnosis and advance past a task when retries are exhausted.
+# Diagnose the failure and skip the task when retries run out.
 _exhaust_retries() {
   local project_dir="$1"
   local task_number="$2"
@@ -482,25 +482,25 @@ _exhaust_retries() {
       "Diagnosis failed for task ${task_number}"
   }
 
-  # Clean up worktree before advancing past the failed task (best-effort).
+  # Try to clean up the worktree before skipping the failed task.
   cleanup_task_worktree "$project_dir" "$task_number" || \
     log_msg "$project_dir" "WARNING" \
       "Worktree cleanup failed for task ${task_number}"
 
-  # Skip to next task after diagnosis.
+  # Move to the next task after diagnosis.
   local next_task=$(( task_number + 1 ))
   write_state_num "$project_dir" "current_task" "$next_task"
   _reset_all_counters "$project_dir"
   _clear_task_state "$project_dir"
 
-  # Always transition to pending — _handle_pending will detect if all
-  # tasks are done and transition to completed directly.
+  # Always set the state to pending. If all tasks are done,
+  # _handle_pending sets the state directly to completed.
   update_status "$project_dir" "pending"
 }
 
 # --- Coder Retry Hints ---
 
-# Save failure context for retry coders to continue from where the previous attempt left off.
+# Save failure context so the next coder can resume the previous attempt.
 _save_coder_retry_hints() {
   local project_dir="$1"
   local task_number="$2"
@@ -525,8 +525,8 @@ ${last_output}
     fi
   fi
 
-  # Include git log of commits already on the branch.
-  # Use worktree path — task branch is checked out there, not in project_dir.
+  # Include the git log of commits already on the branch.
+  # Use the worktree path because the task branch is checked out there instead of in project_dir.
   local task_dir
   task_dir="$(resolve_task_dir "$project_dir" "$task_number" 2>/dev/null)" || {
     log_msg "$project_dir" "WARNING" \
@@ -569,7 +569,7 @@ ${recent_err}
   fi
 }
 
-# Read the coder retry hints file for a task (does not consume it).
+# Read the task's coder retry hints file without deleting it.
 _read_coder_retry_hints() {
   local project_dir="$1"
   local task_number="$2"
@@ -605,7 +605,7 @@ _extract_pr_number() {
     return 0
   fi
 
-  # Fallback: try the last numeric segment.
+  # If the match fails, try the last numeric segment.
   local num
   num="$(grep -oE '[0-9]+$' <<< "$pr_url")"
   if [[ -n "$num" ]]; then
@@ -619,7 +619,7 @@ _extract_pr_number() {
 
 # --- Clean Review Detection ---
 
-# Clear reviewed status for a PR so the fixer is forced to run.
+# Clear the PR's reviewed status so the fixer runs.
 _clear_reviewed_status() {
   local project_dir="$1"
   local pr_number="$2"
@@ -650,8 +650,8 @@ _trigger_reviewer_background() {
     return 0
   fi
 
-  # Start the reviewer after a 3-second delay, so GitHub has time to update the
-  # PR metadata.
+  # Wait 3 seconds before starting the reviewer so GitHub has time to update
+  # the PR metadata.
   (
     sleep 3
     "$reviewer_bin" "$project_dir" ${reviewer_account:+"$reviewer_account"}
@@ -665,8 +665,8 @@ _trigger_reviewer_background() {
 
 # --- Early Draft PR Creation ---
 
-# Count commits on current branch ahead of the base branch. Echoes the count.
-# Returns 1 (failure) if git rev-list fails, so callers can distinguish
+# Print the number of commits the current branch is ahead of the base branch.
+# If git rev-list fails, return 1 so callers can distinguish
 # "zero commits ahead" from "unable to count."
 _count_commits_ahead() {
   local task_dir="$1"
@@ -676,9 +676,9 @@ _count_commits_ahead() {
   git -C "$task_dir" rev-list --count "${base_branch}..HEAD" 2>/dev/null || return 1
 }
 
-# Push branch and create a draft PR before coder spawns (best-effort).
-# Stores PR number in state so fixer comments work from the start.
-# Single attempt only — retries removed to avoid blocking the tick.
+# Try to push the branch and create a draft PR before the coder starts.
+# Store the PR number in state so the fixer can comment from the start.
+# Try only once. Retries were removed to avoid blocking the tick.
 _push_and_create_draft_pr() {
   local project_dir="$1"
   local task_number="$2"
@@ -700,13 +700,13 @@ _push_and_create_draft_pr() {
     return 0
   fi
 
-  # Push the branch to remote (single attempt, best-effort).
+  # Try once to push the branch to the remote.
   if ! _push_branch_once "$project_dir" "$task_dir" "$task_number"; then
     write_state "$project_dir" "pr_number" ""
     return 0
   fi
 
-  # Create draft PR (single attempt, best-effort).
+  # Try once to create the draft PR.
   local pr_number
   pr_number="$(_create_draft_pr_once "$project_dir" "$task_number")"
 
@@ -725,7 +725,7 @@ _push_and_create_draft_pr() {
   return 0
 }
 
-# Push branch once (no retry — avoids blocking the tick with sleep delays).
+# Push the branch once. Waiting between retries would block the tick.
 _push_branch_once() {
   local project_dir="$1"
   local task_dir="$2"
@@ -742,7 +742,7 @@ _push_branch_once() {
   return 1
 }
 
-# Extract and validate a PR number from a URL, echo it on success.
+# Extract and validate the PR number from a URL. Echo the number on success.
 _try_extract_pr_number() {
   local pr_url="$1"
   [[ -n "$pr_url" ]] || return 1
@@ -771,7 +771,7 @@ _detect_or_create_draft_pr() {
   create_draft_pr "$project_dir" "$task_number" 2>/dev/null || true
 }
 
-# Create draft PR once (no retry — avoids blocking the tick with sleep delays).
+# Try once to create a draft PR. Waiting between retries would block the tick.
 _create_draft_pr_once() {
   local project_dir="$1"
   local task_number="$2"
@@ -809,7 +809,7 @@ _pipeline_push_and_create_pr() {
   log_msg "$project_dir" "INFO" \
     "Pipeline pushing branch and creating PR for task ${task_number}"
 
-  # Stderr captured to last_error for network error detection.
+  # Save stderr to last_error to detect network errors.
   if ! push_branch "$task_dir" 2>"$last_err"; then
     log_msg "$project_dir" "ERROR" \
       "Pipeline failed to push branch for task ${task_number}"
@@ -820,7 +820,7 @@ _pipeline_push_and_create_pr() {
   local task_heading
   task_heading="$(resolve_task_title "$project_dir" "$task_number")" || true
 
-  # Generate PR title from resolved heading, falling back to commit messages.
+  # Generate the PR title from the task heading. If the title is empty, use commit messages.
   local pr_title=""
   if [[ -n "$task_heading" ]]; then
     pr_title="$(_parse_title_from_heading "$task_heading")" || true
@@ -830,10 +830,10 @@ _pipeline_push_and_create_pr() {
       pr_title="Task ${task_number}"
   fi
 
-  # Generate PR body via Claude diff summary.
+  # Generate the PR body from Claude's summary of the diff.
   local pr_body
-  # Diff is read from the worktree (task_dir); the model footer reads the coder
-  # JSON from the main project dir, where the coder saves it.
+  # Read the diff from the worktree (task_dir). For the model footer, read
+  # the coder JSON from the main project directory, where the coder saves it.
   pr_body="$(generate_pr_body "$task_dir" "$task_number" \
     "$task_heading" "$project_dir" 2>/dev/null)" || pr_body=""
 
@@ -888,7 +888,7 @@ _verify_pr_merged() {
 
 # --- Clean Review Detection ---
 
-# Check if all reviews for a PR were clean from reviewed.json.
+# Check reviewed.json to see whether all reviews for the PR were clean.
 _all_reviews_clean_from_json() {
   local project_dir="$1"
   local pr_number="$2"

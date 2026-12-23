@@ -4,7 +4,7 @@
 # merges an approved PR through lib/merge-pr.sh, and writes diagnosis hints
 # for the next fixer cycle on rejection.
 
-# Guard against double-sourcing.
+# Skip initialization if this script has already been sourced.
 [[ -n "${_AUTOPILOT_MERGER_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_MERGER_LOADED=1
 
@@ -34,16 +34,16 @@ _MERGER_PROMPTS_DIR="${_MERGER_LIB_DIR}/../prompts"
 readonly MERGER_APPROVE=0
 readonly MERGER_REJECT=1
 readonly MERGER_ERROR=2
-# APPROVE, but the target repo's `make merge` gate failed on the preview merge.
+# The verdict was APPROVE, but the target repo's `make merge` gate failed on the preview merge.
 readonly MERGER_GATE_FAILED=3
 export MERGER_APPROVE MERGER_REJECT MERGER_ERROR MERGER_GATE_FAILED
 
 # --- Verdict Parsing ---
 
-# Extract APPROVE or REJECT verdict from Claude's response text.
-# The last VERDICT line wins, in case there are several. The regex anchors the
-# verdict to end of line (after optional whitespace), so "REJECTED" or
-# "APPROVAL" does not match.
+# Extract APPROVE or REJECT from Claude's response.
+# If several VERDICT lines match, use the last one. The regex allows only
+# whitespace between the verdict and the end of the line.
+# Neither "REJECTED" nor "APPROVAL" matches.
 parse_verdict() {
   local response_text="$1"
   local line
@@ -60,7 +60,7 @@ parse_verdict() {
     return 0
   fi
 
-  # Fail-safe: no clean VERDICT line found — caller should default to REJECT.
+  # If no VERDICT line matches, the caller should default to REJECT.
   return 1
 }
 
@@ -98,7 +98,7 @@ extract_rejection_feedback() {
     fi
   done <<< "$response_text"
 
-  # If nothing follows the verdict, use the full response as feedback.
+  # If no nonblank text follows the verdict, use the full response as feedback.
   local trimmed
   trimmed="$(sed '/^[[:space:]]*$/d' <<< "$feedback")"
   if [[ -z "$trimmed" ]]; then
@@ -125,9 +125,9 @@ _post_rejection_comment() {
     return 0
   fi
 
-  # Use the model attribution from merger-task-N.json when there is one.
-  # Otherwise keep the generic trailer. build_model_attribution also returns
-  # nothing when no task number is given.
+  # Use the model attribution from merger-task-N.json if available.
+  # Otherwise, keep the generic trailer. build_model_attribution also returns
+  # no text if the caller omits the task number.
   local attribution="*This comment was posted by the Autopilot merger agent.*"
   local model_line
   model_line="$(build_model_attribution "$project_dir" \
@@ -161,7 +161,7 @@ EOF
 
 # --- Output Saving ---
 
-# Save merger output JSON for token usage tracking.
+# Save the merger's JSON output to track token usage.
 _save_merger_output() {
   _save_agent_output "$1" "merger" "$2" "$3"
 }
@@ -188,8 +188,8 @@ run_merger() {
   local branch_name
   branch_name="$(build_branch_name "$task_number")"
 
-  # Resolve the repo slug once and pass it to the diff fetch, the file-list
-  # fetch, the merger prompt and the rejection comment.
+  # Resolve the repo slug once. Use it to fetch the diff and file list,
+  # build the merger prompt, and post the rejection comment.
   local repo
   repo="$(get_repo_slug "$project_dir")" || {
     log_msg "$project_dir" "ERROR" \
@@ -205,8 +205,8 @@ run_merger() {
     return "$MERGER_ERROR"
   fi
 
-  # Fetch the complete file list with stats, so the merger sees every changed
-  # file even when the diff is truncated.
+  # Fetch the full file list with addition and deletion counts so the merger
+  # sees every changed file even when the diff is truncated.
   local file_list
   file_list="$(_fetch_pr_file_list "$project_dir" "$pr_number" "$repo")"
 
@@ -266,7 +266,7 @@ run_merger() {
     return "$MERGER_ERROR"
   fi
 
-  # Parse the verdict. Fail-safe: default to REJECT if no clean VERDICT found.
+  # Parse the verdict. Default to REJECT if no VERDICT line matches.
   local verdict
   verdict="$(parse_verdict "$response_text")" || {
     log_msg "$project_dir" "WARNING" \

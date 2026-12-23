@@ -4,7 +4,7 @@
 # pre-warm while their content hash is unchanged. The hash covers CLAUDE.md,
 # project.md and the configured context files. Also provides a realpath fallback.
 
-# Guard against double-sourcing.
+# Prevent the script from being sourced twice.
 [[ -n "${_AUTOPILOT_SESSION_CACHE_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_SESSION_CACHE_LOADED=1
 
@@ -24,19 +24,19 @@ readonly _SESSION_CACHE_DIR="cache"
 readonly _SESSION_HASH_FILE="content.sha"
 # Name of the prewarm result marker within the cache dir.
 readonly _SESSION_WARM_MARKER="warm.marker"
-# Timeout for prewarm Claude call (seconds).
+# Timeout in seconds for the call to Claude during prewarm.
 readonly _SESSION_PREWARM_TIMEOUT=60
 
 # --- Portable Realpath ---
 
 # Resolve a path to its absolute canonical form.
-# Uses native realpath if available, falls back to a pure-bash shim.
+# Use the Bash implementation if native realpath is unavailable or fails.
 portable_realpath() {
   local target="$1"
 
   if command -v realpath >/dev/null 2>&1; then
     realpath "$target" 2>/dev/null && return 0
-    # Native realpath may fail for non-existent paths; fall through to shim
+    # Native realpath may fail if the path does not exist. Try the Bash implementation.
   fi
 
   _realpath_shim "$target"
@@ -48,10 +48,10 @@ _realpath_shim() {
   local dir
   local base
 
-  # Normalize bare filenames (no slash) so ${target%/*} works like dirname.
+  # Prefix filenames that contain no slash with ./ so ${target%/*} returns . like dirname.
   [[ "$target" != */* ]] && target="./$target"
 
-  # Missing target: resolve the parent directory and append the basename.
+  # If the target does not exist, resolve the parent directory and append the basename.
   if [[ ! -e "$target" ]]; then
     dir="$(cd "${target%/*}" 2>/dev/null && pwd -P)" || return 1
     base="${target##*/}"
@@ -59,13 +59,13 @@ _realpath_shim() {
     return 0
   fi
 
-  # Directory: print its physical path.
+  # If the target is a directory, print its physical path.
   if [[ -d "$target" ]]; then
     (cd "$target" 2>/dev/null && pwd -P) || return 1
     return 0
   fi
 
-  # File: resolve the parent directory and append the file name.
+  # For a file, resolve the parent directory and append the file name.
   dir="$(cd "${target%/*}" 2>/dev/null && pwd -P)" || return 1
   base="${target##*/}"
   echo "${dir}/${base}"
@@ -90,8 +90,8 @@ _ensure_cache_dir() {
 
 # --- Content Hashing ---
 
-# Collect the list of files that form the session context.
-# Returns newline-separated absolute paths.
+# Collect the files that form the session context.
+# Print one absolute path per line.
 _collect_context_paths() {
   local project_dir="$1"
 
@@ -101,7 +101,7 @@ _collect_context_paths() {
     portable_realpath "$claude_md"
   fi
 
-  # Include project.md if it exists (project-level context)
+  # Include project.md for project-level context if the file exists.
   local project_md="${project_dir}/project.md"
   local project_md_real=""
   if [[ -f "$project_md" ]]; then
@@ -125,20 +125,20 @@ _collect_context_paths() {
   fi
 }
 
-# Compute a content hash of all session-relevant files.
-# Returns a hex digest (SHA-256) representing combined file contents.
+# Compute a SHA-256 hash of the paths and contents of all session context files.
+# Print the digest in hexadecimal.
 compute_content_hash() {
   local project_dir="${1:-.}"
   local file_list
   file_list="$(_collect_context_paths "$project_dir")"
 
   if [[ -z "$file_list" ]]; then
-    # No files to hash — return a fixed sentinel
+    # Return "empty" if there are no files to hash.
     echo "empty"
     return 0
   fi
 
-  # Sort for deterministic ordering, then hash all contents together
+  # Sort the paths so the files are always hashed together in the same order.
   local sorted_files
   sorted_files="$(sort <<< "$file_list")"
 
@@ -146,7 +146,7 @@ compute_content_hash() {
   while IFS= read -r file_path; do
     [[ -z "$file_path" ]] && continue
     if [[ -f "$file_path" ]]; then
-      # Include filename in hash to detect renames
+      # Include the file path in the hash to detect renames.
       hash_input="${hash_input}FILE:${file_path}
 $(<"$file_path")
 "
@@ -158,8 +158,8 @@ $(<"$file_path")
 
 # --- Cache Read/Write ---
 
-# Read a named file from the cache directory.
-# Prints the contents, or returns 1 if the file is missing.
+# Print the contents of the named file in the cache directory.
+# Return 1 if the file is missing.
 _read_cache_file() {
   local project_dir="$1"
   local filename="$2"
@@ -174,7 +174,7 @@ _read_cache_file() {
   return 1
 }
 
-# Write a value to a named cache file (atomic via tmp+mv).
+# Write the value to a temporary file, then use mv to replace the named cache file atomically.
 _write_cache_file() {
   local project_dir="$1"
   local filename="$2"
@@ -197,7 +197,7 @@ _write_cached_hash() { _write_cache_file "$1" "$_SESSION_HASH_FILE" "$2"; }
 # Write the warm marker to indicate a successful prewarm.
 _write_warm_marker() { _write_cache_file "$1" "$_SESSION_WARM_MARKER" "$2"; }
 
-# Read the warm marker hash (prints nothing and returns 1 if missing).
+# Print the warm marker hash. If the marker is missing, print nothing and return 1.
 _read_warm_marker() { _read_cache_file "$1" "$_SESSION_WARM_MARKER"; }
 
 # --- Cache Validation ---
@@ -215,7 +215,7 @@ is_cache_valid() {
   local warm_hash
   warm_hash="$(_read_warm_marker "$project_dir")" || return 1
 
-  # Both the content hash and the warm marker must match
+  # The current content hash must match both the cached hash and the hash in the warm marker.
   [[ "$current_hash" = "$cached_hash" && "$current_hash" = "$warm_hash" ]]
 }
 
@@ -235,7 +235,7 @@ invalidate_cache() {
 
 # --- Prewarm Prompt ---
 
-# Build the prompt used to pre-warm a Claude session with project context.
+# Build the prompt to prewarm a Claude session with project context.
 build_prewarm_prompt() {
   local project_dir="${1:-.}"
   local nl=$'\n'
@@ -278,8 +278,8 @@ prewarm_session() {
 
   log_msg "$project_dir" "INFO" "Session cache invalid, pre-warming"
 
-  # Store the new hash now. The warm marker is written only after a successful
-  # run, so a failed prewarm leaves the cache invalid and the next call retries.
+  # Store the new hash now. Write the warm marker only after a successful prewarm.
+  # If the prewarm fails, the cache stays invalid and the next call retries.
   local current_hash
   current_hash="$(compute_content_hash "$project_dir")"
   _write_cached_hash "$project_dir" "$current_hash"

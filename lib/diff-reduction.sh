@@ -13,7 +13,7 @@ _run_diff_reduction_review() {
   local diff_file="$3"
   local mode="$4"
 
-  # Extract task description for reviewer context.
+  # Extract the task description to give the reviewer context.
   local task_description=""
   if [[ "$mode" != "standalone" ]]; then
     local task_number
@@ -25,7 +25,7 @@ _run_diff_reduction_review() {
     fi
   fi
 
-  # Build augmented diff with task description if available.
+  # Add the task description to the diff if the description is available.
   local effective_diff="$diff_file"
   if [[ -n "$task_description" ]]; then
     effective_diff="$(mktemp "${TMPDIR:-/tmp}/autopilot-augmented-diff.XXXXXX")"
@@ -37,8 +37,8 @@ _run_diff_reduction_review() {
     } > "$effective_diff"
   fi
 
-  # Use only the diff-reduction persona for this call. Restore the original
-  # AUTOPILOT_REVIEWERS afterwards so the caller's value is unchanged.
+  # Use only the diff-reduction persona for this call. Then restore the caller's
+  # original value of AUTOPILOT_REVIEWERS.
   local orig_reviewers="$AUTOPILOT_REVIEWERS"
   AUTOPILOT_REVIEWERS="diff-reduction"
 
@@ -61,7 +61,7 @@ _run_diff_reduction_review() {
   head_sha="$(_get_pr_head_sha "$project_dir" "$pr_number")" || true
   [[ -z "$head_sha" ]] && head_sha="unknown"
 
-  # Read current task number for best-effort model attribution.
+  # Try to read the current task number for model attribution.
   local task_number
   task_number="$(read_state "$project_dir" "current_task")" || true
 
@@ -76,11 +76,11 @@ _run_diff_reduction_review() {
     return "$REVIEW_ERROR"
   }
 
-  # Transition state: cron mode moves to reviewed, standalone does nothing.
+  # Cron mode sets the state to reviewed. Standalone mode leaves it unchanged.
   _transition_after_review "$project_dir" "$mode"
 
-  # Track that this was a diff-reduction review.
-  # The retry counter is incremented here, not in _handle_diff_reduction_recheck.
+  # Record the diff-reduction review and increment the retry counter here.
+  # _handle_diff_reduction_recheck does not increment the counter.
   if [[ "$mode" == "cron" ]]; then
     write_state "$project_dir" "diff_reduction_active" "true"
     increment_diff_reduction_retries "$project_dir"
@@ -94,7 +94,7 @@ _run_diff_reduction_review() {
   return "$REVIEW_OK"
 }
 
-# Clean up diff and augmented-diff temp files.
+# Remove the temporary files for the original and augmented diffs.
 _cleanup_dr_files() {
   local diff_file="$1"
   local effective_diff="$2"
@@ -115,8 +115,8 @@ check_diff_still_oversized() {
   local repo
   repo="$(get_repo_slug "$project_dir")" || return 2
 
-  # Stream diff directly to wc -c to avoid holding the full diff in memory.
-  # Use a subshell with pipefail so gh failures propagate through the pipe.
+  # Stream the diff to wc -c to avoid storing the full diff in memory.
+  # Enable pipefail in the subshell so the pipeline fails if gh fails.
   local diff_bytes
   diff_bytes="$(set -o pipefail; timeout "$timeout_gh" gh pr diff "$pr_number" \
     --repo "$repo" 2>/dev/null | wc -c | tr -d ' ')" || return 2

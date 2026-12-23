@@ -7,7 +7,7 @@
 
 load helpers/test_template
 
-# File-level source — loaded once, inherited by every test.
+# Load dispatcher.sh once per test file so every test inherits its definitions.
 source "$BATS_TEST_DIRNAME/../lib/dispatcher.sh"
 
 setup_file() {
@@ -54,7 +54,7 @@ _create_tasks_file() {
   done
 }
 
-# Mock gh CLI as a shell function (no fork+exec overhead).
+# Mock the gh CLI as a shell function to avoid fork and exec overhead.
 _mock_gh() {
   gh() {
     case "$*" in
@@ -78,7 +78,7 @@ _mock_gh() {
   export -f gh
 }
 
-# Mock claude CLI as a shell function (no fork+exec overhead).
+# Mock the claude CLI as a shell function to avoid fork and exec overhead.
 _mock_claude() {
   claude() {
     echo '{"result":"TITLE: Test PR\nVERDICT: APPROVE","session_id":"sess-123"}'
@@ -86,8 +86,8 @@ _mock_claude() {
   export -f claude
 }
 
-# Mock _ensure_pr_open to always succeed (PR is open).
-# Override in individual tests to test PR state recovery.
+# Mock _ensure_pr_open so it always reports that the PR is open.
+# Override the mock in individual tests of PR state recovery.
 _mock_ensure_pr_open() {
   _ensure_pr_open() { return 0; }
   export -f _ensure_pr_open
@@ -120,13 +120,13 @@ _restore_real_ensure_pr_open() {
   export -f _ensure_pr_open
 }
 
-# Mock timeout as a shell function (no fork+exec overhead).
+# Mock timeout as a shell function to avoid fork and exec overhead.
 _mock_timeout() {
   timeout() { shift; "$@"; }
   export -f timeout
 }
 
-# Set pipeline state for a test.
+# Set the pipeline status for a test.
 _set_state() {
   local status="$1"
   write_state "$TEST_PROJECT_DIR" "status" "$status"
@@ -143,7 +143,7 @@ _get_status() {
   read_state "$TEST_PROJECT_DIR" "status"
 }
 
-# Write test gate result file with given exit code.
+# Write the given exit code to the test gate result file.
 _write_test_gate_result() {
   local code="$1"
   mkdir -p "$TEST_PROJECT_DIR/.autopilot"
@@ -158,7 +158,7 @@ _create_test_commit() {
   git -C "$TEST_PROJECT_DIR" commit -m "$msg" -q
 }
 
-# Mock metrics/summary functions used by merged and PR-verification tests.
+# Mock the metrics and summary functions used by merged and PR-verification tests.
 _mock_metrics() {
   record_task_complete() { return 0; }
   record_phase_durations() { return 0; }
@@ -194,7 +194,7 @@ _mock_pending_pipeline() {
   create_task_pr() { echo "https://github.com/testowner/testrepo/pull/42"; }
   create_draft_pr() { echo "https://github.com/testowner/testrepo/pull/42"; }
   detect_task_pr() { return 1; }
-  # Report commits ahead so draft PR creation proceeds.
+  # Report that the branch is ahead of the base so the pipeline can create a draft PR.
   _mock_commits_ahead
   run_test_gate_background() { echo "/tmp/test_gate_result"; }
   _trigger_reviewer_background() { return 0; }
@@ -204,8 +204,8 @@ _mock_pending_pipeline() {
   export -f run_test_gate_background _trigger_reviewer_background mark_pr_ready
 }
 
-# Override gh mock to return a specific PR state for state queries.
-# Accepts optional second argument for isDraft (default: false).
+# Override the gh mock to return the specified PR state for state queries.
+# The optional second argument sets isDraft and defaults to false.
 _mock_gh_pr_state() {
   export _MOCK_PR_STATE="$1"
   export _MOCK_PR_IS_DRAFT="${2:-false}"
@@ -232,13 +232,13 @@ _mock_gh_pr_state() {
   export -f gh
 }
 
-# Override gh mock to make all gh commands fail (simulates network failure).
+# Simulate a network failure by overriding the gh mock so all gh commands fail.
 _mock_gh_failure() {
   gh() { return 1; }
   export -f gh
 }
 
-# Set up common fixing-state test fixture.
+# Set up the shared fixture for tests of the fixing state.
 _setup_fixing_state() {
   local fixer_retry_count="${1:-0}"
   _set_state "fixing"
@@ -248,7 +248,7 @@ _setup_fixing_state() {
   AUTOPILOT_MAX_FIXER_RETRIES=1
 }
 
-# Write a reviewed.json fixture for a PR. Defaults to issues found.
+# Write a reviewed.json fixture for a PR. By default, the fixture reports that the review found issues.
 _write_reviewed_json() {
   local pr_number="${1:-42}"
   local is_clean="${2:-false}"
@@ -277,7 +277,7 @@ _setup_merge_retry_state() {
   AUTOPILOT_MERGE_POLL_INTERVAL=1
 }
 
-# Mock gh for merge retry tests with configurable merge exit, PR state, mergeable status, and draft.
+# Mock gh for merge retry tests. Tests can set the merge exit code, PR state, mergeable status, and draft status.
 _mock_gh_merge_retry() {
   local pr_merge_exit="${1:-1}"
   local pr_state="${2:-OPEN}"
@@ -303,7 +303,7 @@ _mock_gh_merge_retry() {
   export -f gh
 }
 
-# Switch to a task branch and create a commit (simulates coder output).
+# Simulate coder output by switching to a task branch and creating a commit.
 _setup_coder_commits() {
   local task_number="${1:-1}"
   local branch_name

@@ -17,7 +17,7 @@ source "${BASH_SOURCE[0]%/*}/git-ops.sh"
 # shellcheck source=lib/gh.sh
 source "${BASH_SOURCE[0]%/*}/gh.sh"
 
-# Directory where reviewers/ persona files live.
+# The reviewers/ directory contains the persona files.
 _REVIEWER_LIB_DIR="${BASH_SOURCE[0]%/*}"
 _REVIEWER_PERSONAS_DIR="${_REVIEWER_LIB_DIR}/../reviewers"
 
@@ -69,16 +69,16 @@ fetch_pr_diff() {
     return 1
   }
 
-  # Guard against oversized diffs.
+  # Check whether the diff exceeds the byte limit.
   local diff_bytes
   diff_bytes=$(printf '%s' "$raw_diff" | wc -c | tr -d ' ')
   if [[ "$diff_bytes" -gt "$max_diff_bytes" ]]; then
     log_msg "$project_dir" "WARNING" \
       "PR #${pr_number} diff too large (${diff_bytes} bytes > ${max_diff_bytes} max)"
 
-    # Build a sampled diff for the diff-reduction reviewer. This prints the file
-    # path and then returns 3; the caller's command substitution captures the
-    # path before its || branch reads the exit code.
+    # Build a sampled diff for the diff-reduction reviewer. Print the file path
+    # and return 3. The caller's command substitution captures the path
+    # before the || branch reads the exit code.
     local sampled_diff_file
     sampled_diff_file="$(mktemp "${TMPDIR:-/tmp}/autopilot-sampled-diff.XXXXXX")"
     {
@@ -87,7 +87,7 @@ fetch_pr_diff() {
       printf 'Total diff size: %s bytes (limit: %s bytes)\n\n' \
         "$diff_bytes" "$max_diff_bytes"
       printf '### Changed files:\n```\n'
-      # Extract file list from raw_diff instead of a second gh API call.
+      # Extract the file list from raw_diff to avoid a second gh API call.
       printf '%s' "$raw_diff" | grep '^diff --git' | \
         sed 's|^diff --git a/.* b/||' || true
       # shellcheck disable=SC2016  # The backticks are literal Markdown fences.
@@ -100,7 +100,7 @@ fetch_pr_diff() {
     return 3
   fi
 
-  # Write header + diff to a temp file.
+  # Write the header and diff to a temporary file.
   local diff_file
   diff_file="$(mktemp "${TMPDIR:-/tmp}/autopilot-diff.XXXXXX")"
 
@@ -137,7 +137,7 @@ _read_persona_file() {
     return 1
   fi
 
-  # Strip YAML frontmatter (---...---) if present, returning only content.
+  # If the file has YAML frontmatter (---...---), remove it and return only the content.
   local in_frontmatter=false
   local past_frontmatter=false
   local line
@@ -151,13 +151,13 @@ _read_persona_file() {
         in_frontmatter=true
         continue
       else
-        # No frontmatter — output everything from the start.
+        # The file has no frontmatter. Output every line, including the first.
         past_frontmatter=true
         echo "$line"
         continue
       fi
     fi
-    # Inside frontmatter — look for closing ---.
+    # Look for the closing --- in the frontmatter.
     if [[ "$line" == "---" ]]; then
       past_frontmatter=true
       continue
@@ -165,20 +165,20 @@ _read_persona_file() {
   done < "$persona_file"
 }
 
-# Check if a persona file has interactive setting in its frontmatter.
-# Returns: 0 = interactive: true, 1 = interactive: false, 2 = no opinion (no frontmatter/key).
+# Check the interactive setting in the persona file's frontmatter.
+# Return 0 for interactive: true, 1 for interactive: false, or 2 if the frontmatter or key is missing.
 _persona_is_interactive() {
   local persona_name="$1"
   local persona_file="${_REVIEWER_PERSONAS_DIR}/${persona_name}.md"
 
   [[ -f "$persona_file" ]] || return 2
 
-  # Read the file looking for YAML frontmatter (---...---).
+  # Check the file for YAML frontmatter (---...---).
   local in_frontmatter=false
   local line
   while IFS= read -r line; do
     if [[ "$in_frontmatter" == false ]]; then
-      # First line must be --- to start frontmatter.
+      # Frontmatter must start with --- on the first line.
       if [[ "$line" == "---" ]]; then
         in_frontmatter=true
         continue
@@ -186,7 +186,7 @@ _persona_is_interactive() {
         return 2  # No frontmatter.
       fi
     fi
-    # End of frontmatter without finding the key.
+    # Check whether the frontmatter ends before the interactive key appears.
     if [[ "$line" == "---" ]]; then
       return 2  # Key not present.
     fi
@@ -215,16 +215,16 @@ _is_interactive_reviewer() {
   _persona_is_interactive "$persona_name" || persona_rc=$?
 
   if [[ "$persona_rc" -eq 0 ]]; then
-    return 0  # Persona explicitly opts in.
+    return 0  # The persona explicitly enables interactive mode.
   elif [[ "$persona_rc" -eq 1 ]]; then
-    return 1  # Persona explicitly opts out.
+    return 1  # The persona explicitly disables interactive mode.
   fi
 
-  # No per-persona opinion — fall back to global config.
+  # Use the global setting if the persona has no interactive setting.
   [[ "$global_interactive" == "true" ]]
 }
 
-# Run a single reviewer Claude call (print mode via stdin, or interactive mode via prompt).
+# Call Claude once for this reviewer. Use stdin in print mode or a prompt in interactive mode.
 _run_single_reviewer() {
   local project_dir="$1"
   local persona_name="$2"
@@ -232,7 +232,7 @@ _run_single_reviewer() {
   local timeout_claude="${4:-450}"
   local config_dir="${5:-}"
 
-  # Read persona prompt (frontmatter already stripped).
+  # Read the persona prompt with the frontmatter removed.
   local persona_prompt
   persona_prompt="$(_read_persona_file "$persona_name")" || {
     log_msg "$project_dir" "ERROR" \
@@ -240,7 +240,7 @@ _run_single_reviewer() {
     return 1
   }
 
-  # Use the diff file as-is (augmented diff is built once by run_reviewers).
+  # Use the diff file unchanged. run_reviewers builds the augmented diff once.
   local effective_diff="$diff_file"
 
   local output_file
@@ -258,24 +258,24 @@ _run_single_reviewer() {
   _build_base_cmd_args
   local -a cmd_args=("${_BASE_CMD_ARGS[@]}")
 
-  # Add system prompt with persona.
+  # Use the persona prompt as the system prompt.
   cmd_args+=("--system-prompt" "$persona_prompt")
 
-  # Determine mode: interactive (tool access, no --print) or print (stdin pipe).
+  # Interactive mode allows tool access without --print. Print mode reads the diff from stdin.
   local stdin_file="/dev/null"
   local prompt_file=""
   if _is_interactive_reviewer "$persona_name"; then
-    # Interactive mode: omit --print so Claude gets full tool access.
-    # Write diff to a temp file and reference it in a short prompt to avoid ARG_MAX.
+    # Omit --print in interactive mode so Claude gets full tool access.
+    # Write the diff to a temporary file and reference it in a short prompt to avoid ARG_MAX.
     prompt_file="$(mktemp "${TMPDIR:-/tmp}/autopilot-diff-${persona_name}.XXXXXX")"
     cp "$effective_diff" "$prompt_file"
     cmd_args+=("Review the PR diff in ${prompt_file}. You have full tool access to explore the repo. Output your findings or NO_ISSUES_FOUND.")
-    # Use interactive timeout only when the caller passed the default value.
+    # Use the interactive timeout only if the caller omitted the fourth argument or left it empty.
     if [[ "${4:-}" == "" ]]; then
       timeout_claude="${AUTOPILOT_TIMEOUT_REVIEWER_INTERACTIVE:-300}"
     fi
   else
-    # Print mode: pipe the diff through stdin, so a large diff does not hit ARG_MAX.
+    # In print mode, pass the diff through stdin so a large diff does not exceed ARG_MAX.
     cmd_args+=("--print" "Review the following PR diff. Output your findings or NO_ISSUES_FOUND.")
     stdin_file="$effective_diff"
   fi
@@ -291,7 +291,7 @@ _run_single_reviewer() {
     timeout "$timeout_claude" "${cmd_args[@]}" < "$stdin_file"
   ) > "$output_file" 2>"$error_file" || exit_code=$?
 
-  # Clean up temp files if created.
+  # Remove the temporary prompt file if interactive mode created one.
   [[ -n "$prompt_file" ]] && rm -f "$prompt_file"
 
   if [[ "$exit_code" -eq 0 ]]; then
@@ -303,7 +303,7 @@ _run_single_reviewer() {
       "Reviewer '${persona_name}' failed (exit=${exit_code})"
   fi
 
-  # Output file path on stdout for caller to collect.
+  # Print the output file path to stdout for the caller.
   echo "$output_file"
   return "$exit_code"
 }
@@ -372,7 +372,7 @@ run_reviewers() {
   # Log results from the result directory.
   _log_review_results "$project_dir" "$result_dir"
 
-  # Clean up augmented diff temp file if created.
+  # Remove the temporary file if the task description was added to the diff.
   [[ "$effective_diff" != "$diff_file" ]] && rm -f "$effective_diff"
 
   log_msg "$project_dir" "INFO" \
@@ -382,7 +382,7 @@ run_reviewers() {
   echo "$result_dir"
 }
 
-# Spawn a single reviewer in the background, saving output path to result_dir.
+# Run one reviewer in the background and save its output path in result_dir.
 _spawn_reviewer_bg() {
   local project_dir="$1"
   local persona_name="$2"
@@ -395,7 +395,7 @@ _spawn_reviewer_bg() {
   output_file="$(_run_single_reviewer "$project_dir" "$persona_name" \
     "$diff_file" "$timeout_claude" "$config_dir")" || exit_code=$?
 
-  # Write result metadata to the result directory.
+  # Write the output file path and exit code to the reviewer's .meta file.
   local meta_file="${result_dir}/${persona_name}.meta"
   printf '%s\n%s\n' "$output_file" "$exit_code" > "$meta_file"
 }
@@ -407,7 +407,7 @@ _wait_for_reviewers() {
   local result_dir="$2"
   shift 2
 
-  # Split args at "--" into pids and names.
+  # Read PIDs before "--" and reviewer names after it.
   local -a pids=()
   local -a names=()
   local in_names=false
@@ -438,7 +438,7 @@ _wait_for_reviewers() {
       _write_timeout_meta "$result_dir" "${names[$idx]}"
     else
       if _wait_pid_timeout "$pid" "$remaining"; then
-        : # Process exited normally; .meta written by _spawn_reviewer_bg.
+        : # The process exited normally. _spawn_reviewer_bg wrote the .meta file.
       else
         # Timed out — kill process group and write timeout meta.
         _kill_reviewer_group "$pid"
@@ -452,9 +452,9 @@ _wait_for_reviewers() {
 # Kill a reviewer and its child processes.
 _kill_reviewer_group() {
   local pid="$1"
-  # Kill direct child processes first, then the process itself.
-  # Cannot use process group kill (kill -pgid) because background processes
-  # inherit the parent's PGID, which would kill the caller too.
+  # Kill the direct child processes first, then the reviewer.
+  # Background processes inherit the parent's PGID.
+  # Killing the process group (kill -pgid) would also kill the caller.
   local child
   for child in $(pgrep -P "$pid" 2>/dev/null); do
     kill "$child" 2>/dev/null || true
@@ -474,8 +474,8 @@ _write_timeout_meta() {
   fi
 }
 
-# Wait for a single PID with a timeout. Returns 0 on exit, 1 on timeout.
-# Polls with sleep 0.1 instead of sleep 1 to reduce wasted wait time.
+# Wait for one PID. Return 0 if the process exits or 1 if the wait times out.
+# Poll with sleep 0.1 instead of sleep 1 to detect process exit sooner.
 _wait_pid_timeout() {
   local pid="$1"
   local max_seconds="$2"
@@ -499,7 +499,7 @@ _wait_pid_timeout() {
 }
 
 # Read review results from the result directory into parallel arrays.
-# Sets _REVIEW_PERSONAS, _REVIEW_EXITS, _REVIEW_FILES arrays.
+# Each index identifies the same reviewer in _REVIEW_PERSONAS, _REVIEW_EXITS and _REVIEW_FILES.
 collect_review_results() {
   local result_dir="$1"
 

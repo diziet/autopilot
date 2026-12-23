@@ -42,8 +42,8 @@ format_review_comment() {
 
   local short_sha="${head_sha:0:7}"
 
-  # Best-effort model attribution from reviewer-<persona>-task-N.json.
-  # build_model_attribution handles an empty task_number internally.
+  # Add model attribution from reviewer-<persona>-task-N.json when available.
+  # build_model_attribution accepts an empty task_number.
   local attribution
   attribution="$(build_model_attribution "$project_dir" \
     "reviewer-${persona_name}" "$task_number" "Reviewed")"
@@ -92,7 +92,7 @@ post_pr_comment() {
 
 # --- Reviewed SHA Tracking ---
 
-# Read the reviewed.json file. Outputs JSON content or empty object.
+# Print the contents of reviewed.json or an empty JSON object if the file is missing.
 _read_reviewed_json() {
   local project_dir="${1:-.}"
   local json_file="${project_dir}/.autopilot/reviewed.json"
@@ -104,7 +104,7 @@ _read_reviewed_json() {
   fi
 }
 
-# Write reviewed.json through a temp file and mv, so a reader never sees a partial file.
+# Write to a temporary file, then use mv to replace reviewed.json so readers never see a partial file.
 _write_reviewed_json() {
   local project_dir="${1:-.}"
   local json_content="$2"
@@ -117,7 +117,7 @@ _write_reviewed_json() {
   mv -f "$tmp_file" "$json_file"
 }
 
-# Get the last-reviewed SHA for a persona on a PR.
+# Get the last SHA the persona reviewed on this PR.
 get_reviewed_sha() {
   local project_dir="${1:-.}"
   local pr_number="$2"
@@ -130,7 +130,7 @@ get_reviewed_sha() {
   jq -r ".\"${pr_key}\".\"${persona_name}\".sha // empty" <<< "$json_content" 2>/dev/null
 }
 
-# Record a reviewed SHA and clean status for a persona on a PR.
+# Record the SHA the persona reviewed on this PR and whether the review was clean.
 set_reviewed_sha() {
   local project_dir="${1:-.}"
   local pr_number="$2"
@@ -191,8 +191,8 @@ was_review_clean() {
 
 # --- Clean Review Detection ---
 
-# Check if all successful reviewers returned the "no issues" sentinel.
-# Sets _ALL_REVIEWS_CLEAN=true/false as a side effect.
+# Check whether all successful reviewers returned the "no issues" sentinel.
+# The check also sets _ALL_REVIEWS_CLEAN to true or false.
 all_reviews_clean() {
   local result_dir="$1"
 
@@ -206,12 +206,12 @@ all_reviews_clean() {
 
   local i review_text
   for (( i=0; i<${#_REVIEW_PERSONAS[@]}; i++ )); do
-    # A failed or timed-out reviewer is not clean, so the result is not all clean.
+    # If any reviewer fails or times out, the overall result cannot be clean.
     if [[ "${_REVIEW_EXITS[$i]}" -ne 0 ]]; then
       return 1
     fi
 
-    # Extract text and check for sentinel.
+    # Extract the review text and check for the "no issues" sentinel.
     local output_file="${_REVIEW_FILES[$i]}"
     if [[ -z "$output_file" ]] || [[ ! -f "$output_file" ]]; then
       return 1
@@ -229,8 +229,8 @@ all_reviews_clean() {
 
 # --- Orchestrator ---
 
-# Post review comments for all reviewers, with dedup for already-reviewed SHAs.
-# Returns 0 on success. Sets _ALL_REVIEWS_CLEAN as side effect.
+# Post comments for all reviewers. Skip SHAs the reviewer has already reviewed.
+# Return 0 on success. Also set _ALL_REVIEWS_CLEAN.
 post_review_comments() {
   local project_dir="${1:-.}"
   local pr_number="$2"
@@ -289,7 +289,7 @@ post_review_comments() {
       continue
     fi
 
-    # Determine if this is a clean review and set the display text accordingly.
+    # Check whether the review is clean and set the display text to match the result.
     local is_clean="false"
     local display_text="$review_text"
     if is_clean_review "$review_text"; then
@@ -300,7 +300,7 @@ post_review_comments() {
       issue_count=$((issue_count + 1))
     fi
 
-    # Format and post the comment. Only record SHA on successful post.
+    # Format and post the comment. Record the SHA only if the post succeeds.
     local comment
     comment="$(format_review_comment "$persona" "$head_sha" "$display_text" \
       "$task_number" "$project_dir")"
@@ -313,7 +313,7 @@ post_review_comments() {
     fi
   done
 
-  # Determine if all reviews are clean (includes dedup-skipped with stored status).
+  # Check whether all reviews are clean. Use the stored status for reviews skipped as duplicates.
   _ALL_REVIEWS_CLEAN=false
   if [[ "$total_count" -gt 0 ]] && [[ "$clean_count" -eq "$total_count" ]]; then
     _ALL_REVIEWS_CLEAN=true

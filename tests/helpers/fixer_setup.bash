@@ -4,7 +4,7 @@
 
 load helpers/test_template
 
-# File-level source — loaded once, inherited by every test.
+# Load fixer.sh once per test file so every test inherits its definitions.
 source "$BATS_TEST_DIRNAME/../lib/fixer.sh"
 
 setup_file() {
@@ -35,7 +35,7 @@ teardown() {
   fi
 }
 
-# Set up standard mocks for run_fixer tests (claude captures args, gh returns [], timeout passes through).
+# Set up mocks for run_fixer tests. claude captures arguments, gh returns [], and timeout runs the command directly.
 _setup_run_fixer_mocks() {
   claude() {
     for arg in "$@"; do
@@ -55,8 +55,8 @@ _setup_run_fixer_mocks() {
   AUTOPILOT_CODER_CONFIG_DIR="$TEST_HOOKS_DIR"
 }
 
-# Set up mocks for session resume fallback tests.
-# First real Claude call fails with "No conversation found", second succeeds.
+# Set up mocks for tests of the fallback when a session cannot resume.
+# The first real Claude call fails with "No conversation found". The second succeeds.
 # Args: stale_session_id success_json
 _setup_session_fallback_mocks() {
   local stale_session_id="$1"

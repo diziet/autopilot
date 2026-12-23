@@ -20,13 +20,13 @@ source "${BASH_SOURCE[0]%/*}/tasks.sh"
 # shellcheck source=lib/hooks.sh
 source "${BASH_SOURCE[0]%/*}/hooks.sh"
 
-# Directory where prompts/ lives (relative to this script's location).
+# Path to prompts/ relative to this script.
 _CODER_LIB_DIR="${BASH_SOURCE[0]%/*}"
 _CODER_PROMPTS_DIR="${_CODER_LIB_DIR}/../prompts"
 
 # --- Prompt Construction ---
 
-# Read the implement.md prompt template from disk (delegates to shared helper).
+# Use the shared helper to read the implement.md prompt template from disk.
 _read_implement_prompt() {
   _read_prompt_file "${_CODER_PROMPTS_DIR}/implement.md" "${1:-.}"
 }
@@ -75,8 +75,8 @@ ${task_body}"
 ${completed_summary}"
   fi
 
-  # Append retry hints: retries 1-2 continue from the branch, retry 3 and later
-  # start fresh.
+  # Append retry hints. Retries 1-2 continue from the existing branch.
+  # Retry 3 and later retries start fresh.
   if [[ -n "$retry_hints" ]]; then
     if [[ "$retry_count" -ge 1 && "$retry_count" -le 2 ]]; then
       prompt="${prompt}
@@ -130,7 +130,7 @@ _build_context_section() {
   if [[ -n "$file_list" ]]; then
     while IFS= read -r file_path; do
       [[ -z "$file_path" ]] && continue
-      # Dedup: skip if this resolves to project.md already listed above.
+      # Skip this path if it matches the project.md path already listed.
       [[ "$has_project_md" == true && "$file_path" == "$project_md" ]] && continue
       if [[ "$first" == true ]]; then
         section="- \`${file_path}\`"
@@ -149,16 +149,16 @@ _build_context_section() {
 
 # --- Coder Output Saving ---
 
-# Save coder output for future session resume lookups by the fixer.
+# Save the coder's output so the fixer can look up the session to resume.
 _save_coder_output() {
   _save_agent_output "$1" "coder" "$2" "$3"
 }
 
 # --- Coder Execution ---
 
-# Run the coder agent for a given task.
-# Installs the hooks before spawning and removes them after.
-# Echoes output file path to stdout. Returns Claude's exit code.
+# Run the coder agent for the task.
+# Install the hooks before starting the agent and remove them after it finishes.
+# Print the output file path to stdout. Return Claude's exit code.
 run_coder() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -171,8 +171,8 @@ run_coder() {
   local timeout_coder="${AUTOPILOT_TIMEOUT_CODER:-2700}"
   local config_dir="${AUTOPILOT_CODER_CONFIG_DIR:-}"
 
-  # Auth pre-check with fallback before spawning.
-  # Skipped when no config dir is set (system default — nothing to probe).
+  # Check authentication and resolve any fallback before starting the coder.
+  # Skip the check if no config directory is set because the system default applies.
   if [[ -n "$config_dir" ]]; then
     config_dir="$(resolve_config_dir_with_fallback \
       "$config_dir" "coder" "$project_dir")" || return 1
@@ -185,15 +185,15 @@ run_coder() {
     return 1
   }
 
-  # Log prompt size for observability (wc -c for true byte count, not char count).
+  # Use wc -c to log the prompt size in bytes rather than characters.
   local prompt_bytes
   prompt_bytes=$(printf '%s' "$prompt" | wc -c | tr -d ' ')
   local prompt_est_tokens=$(( prompt_bytes / 4 ))
   log_msg "$project_dir" "INFO" \
     "METRICS: coder prompt size ~${prompt_bytes} bytes (${prompt_est_tokens} est. tokens)"
 
-  # Resolve the coder's model (per-step override > global). Dynamic scoping
-  # carries this into _build_base_cmd_args via the command-substitution subshell.
+  # The coder's per-step model overrides the global model. Dynamic scoping lets
+  # _build_base_cmd_args read the resolved model in the command-substitution subshell.
   local AUTOPILOT_MODEL_OVERRIDE
   # shellcheck disable=SC2034  # Read via dynamic scoping in _build_base_cmd_args
   AUTOPILOT_MODEL_OVERRIDE="$(resolve_agent_model coder)"
@@ -203,7 +203,7 @@ run_coder() {
     _run_agent_with_hooks "$project_dir" "$config_dir" "Coder" \
     "$task_number" "$timeout_coder" "$prompt")" || exit_code=$?
 
-  # Save output as coder JSON for fixer session resume.
+  # Save the coder's JSON output so the fixer can resume the session.
   _save_coder_output "$project_dir" "$task_number" "$output_file"
 
   echo "$output_file"

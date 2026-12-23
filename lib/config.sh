@@ -79,12 +79,12 @@ AUTOPILOT_FIXER_RESUME_SESSION
 AUTOPILOT_IDLE_PULL_INTERVAL
 "
 
-# Snapshotted env vars stored as newline-separated KEY=VALUE pairs.
+# The environment snapshot stores one KEY=VALUE pair per line.
 _AUTOPILOT_ENV_SNAPSHOT=""
 
 # Source tracking uses individual _SRC_AUTOPILOT_* variables (no subshells).
 
-# Record the source of a config variable (uses _SRC_<varname> variables).
+# Store the source of a config variable in _SRC_<varname>.
 _set_source() {
   local var_name="$1" source_label="$2"
   printf -v "_SRC_${var_name}" '%s' "$source_label"
@@ -109,11 +109,11 @@ ${check_name}
 "* ]]
 }
 
-# Snapshot all existing AUTOPILOT_* env vars before parsing config files.
+# Save all existing AUTOPILOT_* environment variables before parsing config files.
 _snapshot_env_vars() {
   _AUTOPILOT_ENV_SNAPSHOT=""
-  # Use bash prefix expansion for speed (~2x faster than iterating _AUTOPILOT_KNOWN_VARS).
-  # Only captures AUTOPILOT_* vars (not internal _AUTOPILOT_* vars).
+  # Bash prefix expansion is ~2x faster than iterating over _AUTOPILOT_KNOWN_VARS.
+  # It selects only AUTOPILOT_* variables and excludes internal _AUTOPILOT_* variables.
   local var_name
   for var_name in ${!AUTOPILOT_@}; do
     [[ "$_AUTOPILOT_KNOWN_VARS" == *"
@@ -132,11 +132,11 @@ _set_defaults() {
   # Pinned to the exact model, not the "opus" alias, so the model does not change when the CLI
   # remaps the alias (it moved from claude-opus-4-8 to claude-opus-5-5 in 2026-09 without a change here).
   AUTOPILOT_CLAUDE_MODEL="claude-opus-5-5"
-  # Effort level for the Claude CLI --effort flag. Empty = don't pass the flag;
-  # the account's settings.json effortLevel continues to apply.
+  # If the effort level is empty, omit the Claude CLI --effort flag.
+  # The account's effortLevel in settings.json then applies.
   AUTOPILOT_CLAUDE_EFFORT=""
-  # Per-step model overrides (empty = inherit AUTOPILOT_CLAUDE_MODEL).
-  # Resolution precedence: per-persona > per-agent > global AUTOPILOT_CLAUDE_MODEL.
+  # Empty per-step model overrides inherit AUTOPILOT_CLAUDE_MODEL.
+  # Use the per-persona model first, then the per-agent model, then the global AUTOPILOT_CLAUDE_MODEL.
   AUTOPILOT_CODER_MODEL=""
   AUTOPILOT_FIXER_MODEL=""
   AUTOPILOT_MERGER_MODEL=""
@@ -223,7 +223,7 @@ _set_defaults() {
   AUTOPILOT_CODEX_MIN_CONFIDENCE="0.7"
   AUTOPILOT_TIMEOUT_CODEX=450
 
-  # Self-update (seconds between git fetch checks, 0 to disable)
+  # Seconds between git fetch checks for self-updates. Set to 0 to disable checks.
   AUTOPILOT_SELF_UPDATE_INTERVAL=300
 
   # Worktree cleanup (seconds between cleanup runs, max age before removal)
@@ -236,16 +236,16 @@ _set_defaults() {
   # Idle pull interval (seconds between git pull attempts in completed state)
   AUTOPILOT_IDLE_PULL_INTERVAL=300
 
-  # Default source is implied — _get_source returns "default" for unset _SRC_ vars.
-  # Clear any previously set non-default source annotations.
+  # _get_source returns "default" when the corresponding _SRC_ variable is unset.
+  # Clear any previously recorded non-default sources.
   local _src_var
   for _src_var in ${!_SRC_AUTOPILOT_@}; do
     unset "$_src_var"
   done
 }
 
-# Parse a single config file line-by-line.
-# Accepts only lines matching ^AUTOPILOT_[A-Z_]+=, so a config file cannot run code.
+# Parse one config file line by line.
+# Accept only lines matching ^AUTOPILOT_[A-Z_]+= so the config file cannot run code.
 _parse_config_file() {
   local config_file="$1"
   local source_label="$2"
@@ -258,12 +258,12 @@ _parse_config_file() {
     [[ "$line" =~ ^[[:space:]]*# ]] && continue
     [[ "$line" =~ ^[[:space:]]*$ ]] && continue
 
-    # Only accept AUTOPILOT_[A-Z_]+=value pattern
+    # Accept only lines that match the AUTOPILOT_[A-Z_]+=value pattern.
     if [[ "$line" =~ ^(AUTOPILOT_[A-Z_]+)=(.*) ]]; then
       key="${BASH_REMATCH[1]}"
       value="${BASH_REMATCH[2]}"
 
-      # Strip surrounding quotes (single or double)
+      # Remove surrounding single or double quotes.
       if [[ "$value" =~ ^\"(.*)\"$ ]] || [[ "$value" =~ ^\'(.*)\'$ ]]; then
         value="${BASH_REMATCH[1]}"
       fi
@@ -277,7 +277,7 @@ _parse_config_file() {
   done < "$config_file"
 }
 
-# Restore snapshotted env vars (env always wins over file values).
+# Restore saved environment variables. Their values always override config file values.
 _restore_env_vars() {
   local line var_name value
   while IFS= read -r line; do
@@ -303,12 +303,12 @@ _compute_stale_lock_minutes() {
   [[ "$spec_timeout" -gt "$max_timeout" ]] && max_timeout="$spec_timeout"
   [[ "$merge_tick_timeout" -gt "$max_timeout" ]] && max_timeout="$merge_tick_timeout"
 
-  # Ceiling division to minutes, add 5-minute buffer
+  # Round the maximum timeout up to whole minutes, then add 5 minutes.
   local minutes=$(( (max_timeout + 59) / 60 + 5 ))
   echo "$minutes"
 }
 
-# Log effective config with source annotations.
+# Log each effective config value and its source.
 log_effective_config() {
   local var_name value source
   for var_name in $_AUTOPILOT_KNOWN_VARS; do
@@ -328,11 +328,11 @@ log_effective_config() {
   done
 }
 
-# Validate and normalize the AUTOPILOT_REVIEWER_MODELS persona=model map once,
-# at config load. Drops malformed entries (no '=' or empty model), emitting a
-# single WARNING each, and rewrites the var to contain only valid pairs so that
-# resolution (lib/claude.sh) does a cheap lookup with no re-validation. Bash 3.2
-# compatible. The optional project_dir routes warnings to the run's log dir.
+# Validate and normalize the AUTOPILOT_REVIEWER_MODELS persona=model map once
+# when loading config. Drop entries that lack '=' or have an empty model.
+# Emit one WARNING per dropped entry. Store only valid pairs so lib/claude.sh
+# can look up models without revalidating the map. Works with Bash 3.2.
+# The optional project_dir directs warnings to the run's log directory.
 _validate_reviewer_models_map() {
   local project_dir="${1:-.}"
   local map="${AUTOPILOT_REVIEWER_MODELS:-}"
@@ -365,7 +365,7 @@ _validate_reviewer_models_map() {
     valid+=("${key}=${value}")
   done
 
-  # Rewrite the map to only valid entries (comma-joined).
+  # Rewrite the map as a comma-separated list of valid entries.
   local normalized="" pair
   for pair in "${valid[@]}"; do
     normalized+="${normalized:+,}${pair}"
@@ -384,11 +384,11 @@ _config_warn() {
   fi
 }
 
-# Validate constrained config values; emit a CRITICAL message and fail on error.
-# Checks AUTOPILOT_CLAUDE_EFFORT (empty or one of the allowed levels) and
-# AUTOPILOT_MERGE_MODE (one of the merge modes; empty is invalid).
+# Emit a CRITICAL message and fail if either config value is invalid.
+# AUTOPILOT_CLAUDE_EFFORT must be empty or one of the allowed levels.
+# AUTOPILOT_MERGE_MODE must name a valid merge mode. An empty value is invalid.
 _validate_config() {
-  # Valid values mirror the Claude CLI --effort flag.
+  # The allowed levels match the values accepted by the Claude CLI --effort flag.
   local valid_efforts="low medium high xhigh max"
   local effort="${AUTOPILOT_CLAUDE_EFFORT:-}"
   if [[ -n "$effort" && " ${valid_efforts} " != *" ${effort} "* ]]; then
@@ -404,12 +404,12 @@ _validate_config() {
   return 0
 }
 
-# Main entry point: load all config, in the precedence order given at the top of
-# this file.
+# Load all config in the order of precedence listed at the top of this file.
+# This is the main entry point for loading config.
 # Usage: load_config [project_dir]
 load_config() {
-  # Test-only fast path: skip when defaults already applied by test setup.
-  # _AUTOPILOT_TEST_SKIP_LOAD is set by bats test helpers and consumed once.
+  # Skip loading config once when test setup has already applied the defaults.
+  # The bats test helpers set _AUTOPILOT_TEST_SKIP_LOAD. This call unsets it.
   if [[ -n "${BATS_TEST_DIRNAME:-}" && "${_AUTOPILOT_TEST_SKIP_LOAD:-}" == "1" ]]; then
     unset _AUTOPILOT_TEST_SKIP_LOAD
     return 0
@@ -417,23 +417,23 @@ load_config() {
 
   local project_dir="${1:-.}"
 
-  # Step 1: Snapshot existing env vars
+  # Step 1: Save the current environment variable values
   _snapshot_env_vars
 
   # Step 2: Set built-in defaults
   _set_defaults
 
-  # Step 3: Parse autopilot.conf in project root
+  # Step 3: Parse autopilot.conf in the project root
   _parse_config_file "${project_dir}/autopilot.conf" "autopilot.conf"
 
-  # Step 4: Parse .autopilot/config.conf (overrides project root)
+  # Step 4: Parse .autopilot/config.conf, which overrides autopilot.conf
   _parse_config_file "${project_dir}/.autopilot/config.conf" ".autopilot/config.conf"
 
-  # Step 5: Restore snapshotted env vars (env always wins)
+  # Step 5: Restore the saved environment variables so they take precedence
   _restore_env_vars
 
-  # Step 6: Validate/normalize the reviewer model map once (warn at the boundary,
-  # not on the per-spawn resolution hot path).
+  # Step 6: Validate and normalize the reviewer model map once at config load.
+  # Emit warnings here to avoid repeating them each time a reviewer starts.
   _validate_reviewer_models_map "$project_dir"
 
   # Step 7: Validate constrained values; fail fast on invalid input.

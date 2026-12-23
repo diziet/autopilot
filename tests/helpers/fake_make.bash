@@ -33,7 +33,7 @@ SCRIPT
   export PATH="${bin_dir}:${PATH}"
 }
 
-# Write a Makefile into dir whose merge rule runs scripts/merge.py.
+# Write a Makefile in dir. Its merge rule runs scripts/merge.py.
 _write_make_merge_makefile() {
   local dir="$1"
   mkdir -p "$dir"

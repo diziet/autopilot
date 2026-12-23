@@ -47,7 +47,7 @@ write_test_gate_output() {
   echo "$output" > "${project_dir}/.autopilot/test_gate_output.log" 2>/dev/null || true
 }
 
-# Write the elapsed seconds to the duration file, which PR comments read, and print them.
+# Write the elapsed time in seconds to the duration file for PR comments and print the same value.
 persist_test_gate_duration() {
   local project_dir="${1:-.}"
   local start_epoch="$2"
@@ -60,7 +60,7 @@ persist_test_gate_duration() {
 
 # --- SHA Flag Management ---
 
-# Read the SHA written by Stop hooks indicating tests passed.
+# Read the SHA that Stop hooks write when tests pass.
 read_hook_sha_flag() {
   local project_dir="${1:-.}"
   local flag_file="${project_dir}/.autopilot/test_verified_sha"
@@ -69,7 +69,7 @@ read_hook_sha_flag() {
   fi
 }
 
-# Write a SHA flag indicating tests passed at this commit.
+# Write the commit SHA to the flag file to record that tests passed.
 write_hook_sha_flag() {
   local project_dir="${1:-.}"
   local sha="$2"
@@ -82,7 +82,7 @@ clear_hook_sha_flag() {
   rm -f "${1:-.}/.autopilot/test_verified_sha"
 }
 
-# Check if current HEAD matches the verified SHA flag.
+# Check whether HEAD matches the SHA in the flag file.
 is_sha_verified() {
   local project_dir="${1:-.}"
   local current_sha verified_sha
@@ -93,7 +93,7 @@ is_sha_verified() {
 
 # --- Shared Validation ---
 
-# Validate preconditions and resolve the test command. Echoes cmd on success.
+# Check the preconditions and resolve the test command. Print the command on success.
 _resolve_test_cmd() {
   local project_dir="${1:-.}"
   is_sha_verified "$project_dir" && return "$TESTGATE_ALREADY_VERIFIED"
@@ -120,7 +120,7 @@ _log_resolve_result() {
 
 # --- Worktree Management ---
 
-# Create a detached git worktree for background test execution.
+# Create a detached Git worktree to run tests in the background.
 create_test_worktree() {
   local project_dir="${1:-.}"
   local branch="$2"
@@ -134,7 +134,7 @@ create_test_worktree() {
   echo "$worktree_dir"
 }
 
-# Remove a detached git worktree after test completion.
+# Remove the detached Git worktree after the tests finish.
 remove_test_worktree() {
   local project_dir="${1:-.}"
   local worktree_dir="$2"
@@ -151,8 +151,8 @@ remove_test_worktree() {
 
 # --- Venv Detection ---
 
-# Build a shell command string that activates the project venv (if present)
-# before running the test command. Falls back to orig_project_dir for worktrees.
+# Build a shell command that activates the project venv if present, then runs the test command.
+# If the worktree has no venv, look for one in orig_project_dir.
 _build_test_shell_cmd() {
   local project_dir="$1"
   local test_cmd="$2"
@@ -176,10 +176,10 @@ _build_test_shell_cmd() {
 
 # --- Test Execution ---
 
-# Run tests in the given directory with timeout.
-# Echoes test output to stdout. Returns TESTGATE_PASS or TESTGATE_FAIL.
-# Writes the raw exit code to fd 3 if open, for diagnostic logging.
-# Optional $4 is orig_project_dir for venv fallback in worktrees.
+# Run tests in the given directory with a timeout.
+# Print test output to stdout and return TESTGATE_PASS or TESTGATE_FAIL.
+# If fd 3 is open, write the raw exit code to it for diagnostic logging.
+# Optional $4 specifies orig_project_dir for worktrees without a venv.
 _run_test_cmd() {
   local work_dir="$1"
   local test_cmd="$2"
@@ -191,7 +191,7 @@ _run_test_cmd() {
   # Single quotes intentional: $1/$2 expand in inner bash, not outer.
   # shellcheck disable=SC2016
   timeout "$timeout_seconds" bash -c 'cd "$1" && eval "$2"' _ "$work_dir" "$shell_cmd" 2>&1 || raw_exit=$?
-  # Write raw exit code to fd 3 if open (callers can capture for diagnostics).
+  # If fd 3 is open, write the raw exit code to it so callers can capture it for diagnostics.
   echo "$raw_exit" >&3 2>/dev/null || true
   [[ "$raw_exit" -eq 0 ]] && return "$TESTGATE_PASS"
   return "$TESTGATE_FAIL"
@@ -204,7 +204,7 @@ _run_test_cmd() {
 run_test_gate() {
   local project_dir="${1:-.}"
 
-  # Clear stale output log so PR comments always reflect the current run.
+  # Clear the previous run's output log so PR comments show only the current run's results.
   clear_test_gate_artifacts "$project_dir"
 
   local test_cmd resolve_code=0
@@ -220,7 +220,7 @@ run_test_gate() {
   local start_epoch
   start_epoch="$(date +%s)"
 
-  # Use two-phase runner only for auto-detected bats (not custom AUTOPILOT_TEST_CMD).
+  # Use the two-phase runner only when AUTOPILOT_TEST_CMD is empty or unset and detection selects bats.
   local gate_exit=0
   if [[ -z "${AUTOPILOT_TEST_CMD:-}" ]] && _is_bats_test_cmd "$test_cmd"; then
     _run_test_gate_bats "$project_dir" "$timeout_seconds" || gate_exit=$?
@@ -242,24 +242,24 @@ run_test_gate() {
   local raw_exit_file="${project_dir}/.autopilot/test_gate_raw_exit"
   [[ -f "$raw_exit_file" ]] && raw_exit="$(cat "$raw_exit_file" 2>/dev/null)" || true
 
-  # Persist elapsed time for PR comments and pass to summary logger.
+  # Save the elapsed time for PR comments and pass it to the summary logger.
   local elapsed
   elapsed="$(persist_test_gate_duration "$project_dir" "$start_epoch")"
 
-  # Log TIMER + TEST_GATE summary (uses raw exit for timeout detection).
+  # Log the TIMER and TEST_GATE summary lines. Use the raw exit code to detect timeouts.
   log_test_timing_and_summary "$project_dir" "test gate" \
     "$raw_exit" "$timeout_seconds" "$gate_output" "$elapsed" "$test_cmd"
 
   return "$gate_exit"
 }
 
-# Check if a test command is bats-based (word-boundary match).
+# Check whether the test command is bats or starts with bats followed by a space.
 _is_bats_test_cmd() {
   local test_cmd="$1"
   [[ "$test_cmd" == "bats "* ]] || [[ "$test_cmd" == "bats" ]]
 }
 
-# Run test gate using two-phase bats runner.
+# Run the test gate with the two-phase bats runner.
 _run_test_gate_bats() {
   local project_dir="$1"
   local timeout_seconds="$2"
@@ -274,7 +274,7 @@ _run_test_gate_bats() {
   _handle_test_gate_result "$project_dir" "$exit_code" "$output"
 }
 
-# Run test gate using standard single-pass execution.
+# Run the test gate in a single pass.
 _run_test_gate_standard() {
   local project_dir="$1"
   local test_cmd="$2"
@@ -309,20 +309,20 @@ _log_failing_tests() {
   fi
 }
 
-# Handle test gate result: log outcome, set SHA flag on pass.
-# Writes output to test_gate_output.log so PR comments can read it.
+# Log the test gate result and set the SHA flag if the tests pass.
+# Write test output to test_gate_output.log for PR comments.
 _handle_test_gate_result() {
   local project_dir="$1"
   local exit_code="$2"
   local output="$3"
   local raw_exit="${4:-${exit_code}}"
 
-  # Write output to log file for PR comments and other consumers.
+  # Write test output to the log file for PR comments and other consumers.
   local output_log="${project_dir}/.autopilot/test_gate_output.log"
   mkdir -p "${project_dir}/.autopilot"
   echo "$output" > "$output_log" 2>/dev/null || true
 
-  # Write raw exit code for summary logging (timeout detection needs it).
+  # Save the raw exit code so the summary logger can detect timeouts.
   echo "$raw_exit" > "${project_dir}/.autopilot/test_gate_raw_exit" 2>/dev/null || true
 
   if [[ "$exit_code" -eq "$TESTGATE_PASS" ]]; then
@@ -346,8 +346,8 @@ _handle_test_gate_result() {
   return "$TESTGATE_FAIL"
 }
 
-# Run the test gate in background using a detached worktree.
-# Writes exit code to a result file for the caller to poll.
+# Run the test gate in the background in a detached worktree.
+# Write the exit code to a result file that the caller polls.
 run_test_gate_background() {
   local project_dir="${1:-.}"
   local branch="$2"
@@ -373,7 +373,7 @@ run_test_gate_background() {
     return 0
   fi
 
-  # Clear stale result before spawning background process.
+  # Remove the previous result before starting the background process.
   rm -f "$result_file"
 
   local start_epoch
@@ -382,16 +382,16 @@ run_test_gate_background() {
   (
     local bg_exit=0
     _run_test_cmd "$worktree_dir" "$test_cmd" "$timeout_seconds" "$project_dir" 3>/dev/null > "$output_log" 2>&1 || bg_exit=$?
-    # Write duration and SHA flag before result file — the result file is the
-    # completion signal polled by the dispatcher, so all artifacts must exist
-    # before it appears (avoids TOCTOU race with _parse_test_summary_from_log).
+    # The dispatcher polls for the result file to detect completion. Write the duration
+    # and any SHA flag before creating the result file so all artifacts are available
+    # when it appears. This prevents a TOCTOU race with _parse_test_summary_from_log.
     persist_test_gate_duration "$project_dir" "$start_epoch" >/dev/null
     if [[ "$bg_exit" -eq "$TESTGATE_PASS" ]]; then
       local sha
       sha="$(git -C "$worktree_dir" rev-parse HEAD 2>/dev/null)" || true
       [[ -n "$sha" ]] && write_hook_sha_flag "$project_dir" "$sha"
     fi
-    # Result file is the completion signal — write it last.
+    # Write the result file last to signal completion.
     echo "$bg_exit" > "$result_file"
     remove_test_worktree "$project_dir" "$worktree_dir"
   ) &
@@ -400,14 +400,14 @@ run_test_gate_background() {
   echo "$result_file"
 }
 
-# Check if a background test gate result file exists (test gate has completed).
+# Check whether the result file exists to determine whether the background test gate has finished.
 has_test_gate_result() {
   local project_dir="${1:-.}"
   local result_file="${project_dir}/.autopilot/test_gate_result"
   [[ -f "$result_file" ]]
 }
 
-# Read background test gate result. Returns the stored exit code.
+# Read the background test gate result and return the stored exit code.
 read_test_gate_result() {
   local project_dir="${1:-.}"
   local result_file="${project_dir}/.autopilot/test_gate_result"

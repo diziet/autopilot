@@ -3,14 +3,14 @@
 
 load helpers/test_template
 
-# File-level source — loaded once, inherited by every test.
+# Load git-ops.sh and git-pr.sh once per test file so every test inherits their definitions.
 source "$BATS_TEST_DIRNAME/../lib/git-ops.sh"
 source "$BATS_TEST_DIRNAME/../lib/git-pr.sh"
 
-# Directory for specialized git-ops templates (built once per bats run).
+# Store the specialized git-ops templates here. Each bats run builds them once.
 _GITOPS_TEMPLATE_DIR="${BATS_RUN_TMPDIR}/gitops_templates"
 
-# Constants for test git identity.
+# Git user name and email for tests.
 readonly _TEST_GIT_EMAIL="test@test.com"
 readonly _TEST_GIT_NAME="Test"
 
@@ -26,10 +26,10 @@ teardown_file() {
 setup() {
   _init_test_from_template
 
-  # Re-load config per test (depends on TEST_PROJECT_DIR from template init).
+  # Reload the config for each test after the template sets TEST_PROJECT_DIR.
   load_config "$TEST_PROJECT_DIR"
 
-  # Reset the git-ops caches so values cached by one test do not carry into the next.
+  # Reset the git-ops caches so each test starts without values from previous tests.
   _reset_git_ops_caches
 
   # Default to direct-checkout mode for existing tests.
@@ -37,15 +37,15 @@ setup() {
   AUTOPILOT_USE_WORKTREES="false"
 }
 
-# Builds specialized git repo templates used by git-ops tests.
+# Build the specialized Git repository templates for git-ops tests.
 _create_gitops_templates() {
-  # Fast path: already created by another file in this run.
+  # Skip setup if another test file already created the templates in this run.
   if [[ -f "${_GITOPS_TEMPLATE_DIR}/.ready" ]]; then
     return 0
   fi
 
   if ! mkdir "${_GITOPS_TEMPLATE_DIR}" 2>/dev/null; then
-    # Another file is creating it — wait for .ready marker.
+    # Another test file is creating the templates. Wait for the .ready marker.
     local _wait=0
     while [[ ! -f "${_GITOPS_TEMPLATE_DIR}/.ready" ]]; do
       sleep 0.01
@@ -63,7 +63,7 @@ _create_gitops_templates() {
   touch "${_GITOPS_TEMPLATE_DIR}/.ready"
 }
 
-# Initializes a git repo with a single commit.
+# Initialize a Git repository with one commit.
 _init_repo_with_commit() {
   local dir="$1" branch="$2"
   mkdir -p "$dir"
@@ -74,13 +74,13 @@ _init_repo_with_commit() {
   git -C "$dir" commit -q -m "Initial commit"
 }
 
-# Sets test git user identity on a repo.
+# Set the repository's Git user name and email to the test values.
 _configure_git_user() {
   git -C "$1" config user.email "$_TEST_GIT_EMAIL"
   git -C "$1" config user.name "$_TEST_GIT_NAME"
 }
 
-# Template: repo with master as default branch (no main).
+# The template uses master as the default branch and has no main branch.
 _build_master_template() {
   _init_repo_with_commit "${_GITOPS_TEMPLATE_DIR}/master" master
 }
@@ -92,7 +92,7 @@ _build_bare_remote_template() {
   git init --bare "$dir/remote.git" -q
 }
 
-# Template: bare remote with develop branch + clone (for symbolic-ref test).
+# The symbolic-ref test uses a bare remote with a develop branch and a clone of that remote.
 _build_develop_clone_template() {
   local base="${_GITOPS_TEMPLATE_DIR}/develop"
   local bare_dir="${base}/bare"

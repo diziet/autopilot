@@ -4,7 +4,7 @@
 # reviewed → fixing → fixed → merging → merged → completed.
 # Called by bin/autopilot-dispatch after quick guards pass.
 
-# Guard against double-sourcing.
+# Prevent this file from being sourced twice.
 [[ -n "${_AUTOPILOT_DISPATCHER_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_DISPATCHER_LOADED=1
 
@@ -54,7 +54,7 @@ source "${BASH_SOURCE[0]%/*}/dispatch-handlers.sh"
 dispatch_tick() {
   local project_dir="${1:-.}"
 
-  # Check for completion of any background spec review from a previous tick.
+  # Check whether a background spec review from a previous tick has finished.
   check_spec_review_completion "$project_dir" || true
 
   # Skip tick if in network cooldown period (API outage backoff).

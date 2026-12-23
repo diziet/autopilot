@@ -29,10 +29,10 @@ guard_main_push() {
   done
 }
 
-# reference-transaction: $1 is prepared|committed|aborted; stdin has <old> <new> <ref> lines.
-# Refusing in the `prepared` phase is what aborts the transaction (a `committed` refusal is too
-# late: the ref has already moved). refs/heads/main may only move to a commit origin/main
-# contains; origin/main updated in the same transaction (git fetch origin main:main) counts.
+# reference-transaction receives prepared|committed|aborted as $1 and <old> <new> <ref> lines on stdin.
+# Refuse during `prepared` to abort the transaction. By `committed`, the ref has already moved.
+# refs/heads/main may move only to a commit that origin/main contains. Use the new origin/main
+# if the same transaction updates it (git fetch origin main:main).
 guard_main_ff() {
   local state="$1" old new ref main_old="" main_new="" remote_new=""
   [ "$state" = "prepared" ] || return 0
@@ -47,7 +47,7 @@ guard_main_ff() {
   [ "$main_old" = "$main_new" ] && return 0
   if [ -z "$remote_new" ]; then
     remote_new="$(git rev-parse --quiet --verify refs/remotes/origin/main 2>/dev/null || true)"
-    [ -n "$remote_new" ] || return 0                  # no origin/main yet: fail open
+    [ -n "$remote_new" ] || return 0                  # Fail open if origin/main does not exist yet.
   fi
   if [ "$main_new" != "$remote_new" ] \
      && ! git merge-base --is-ancestor "$main_new" "$remote_new" 2>/dev/null; then

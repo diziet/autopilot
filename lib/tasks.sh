@@ -3,7 +3,7 @@
 # Supports both "## Task N" and "### PR N" heading formats.
 # Auto-detects task file location and parses AUTOPILOT_CONTEXT_FILES.
 
-# Guard against double-sourcing.
+# Prevent the shell from sourcing this file twice.
 [[ -n "${_AUTOPILOT_TASKS_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_TASKS_LOADED=1
 
@@ -13,18 +13,18 @@ source "${BASH_SOURCE[0]%/*}/config.sh"
 
 # --- Task File Detection ---
 
-# Cache for detect_tasks_file: only caches successful lookups.
-# Failures are not cached so the file can be detected if created later.
+# detect_tasks_file caches only successful lookups.
+# A later lookup can find a file created after an earlier lookup failed.
 _CACHED_TASKS_FILE=""
 _CACHED_TASKS_FILE_DIR=""
 
-# Reset tasks caches. Call in test setup for isolation.
+# Reset the task caches during test setup so tests do not share cached values.
 _reset_tasks_caches() {
   _CACHED_TASKS_FILE=""
   _CACHED_TASKS_FILE_DIR=""
 }
 
-# Locate the tasks file in the project directory. Caches successful lookups.
+# Find the tasks file in the project directory and cache successful lookups.
 # Precedence: AUTOPILOT_TASKS_FILE config > tasks.md > *implementation*guide*.md
 detect_tasks_file() {
   local project_dir="${1:-.}"
@@ -56,7 +56,7 @@ detect_tasks_file() {
     return 0
   fi
 
-  # Try *implementation*guide*.md (handles common casing: Implementation/implementation)
+  # Try *implementation*guide*.md with either Implementation or implementation and either Guide or guide.
   local matches=()
   local match
   for match in "${project_dir}"/*[Ii]mplementation*[Gg]uide*.md; do
@@ -87,7 +87,7 @@ detect_tasks_file() {
 
 # --- Task Parsing ---
 
-# Count total tasks in the tasks file.
+# Count the tasks in the tasks file.
 count_tasks() {
   local tasks_file="$1"
 
@@ -103,7 +103,7 @@ count_tasks() {
   esac
 }
 
-# Extract task body for a given task number.
+# Extract the task body for the given task number.
 extract_task() {
   local tasks_file="$1"
   local task_number="$2"
@@ -134,7 +134,7 @@ _detect_task_format() {
   fi
 }
 
-# Extract task body between heading N and heading N+1 (or EOF).
+# Extract the task body between heading N and heading N+1. Stop at EOF if there is no next heading.
 _extract_task_body() {
   local tasks_file="$1"
   local task_number="$2"
@@ -145,7 +145,7 @@ _extract_task_body() {
   local output=""
 
   while IFS= read -r line; do
-    # Check if this line is a matching heading
+    # Check whether the line matches the requested task heading.
     if [[ "$line" =~ ^${heading_prefix}[[:space:]]+${task_number}([^0-9]|$) ]]; then
       in_task=1
       found=1
@@ -153,7 +153,7 @@ _extract_task_body() {
       continue
     fi
 
-    # If we're in the task, check for the next heading (end of task)
+    # Once the task starts, stop at the next task heading.
     if [[ "$in_task" -eq 1 ]]; then
       if [[ "$line" =~ ^${heading_prefix}[[:space:]]+[0-9] ]]; then
         break
@@ -170,7 +170,7 @@ ${line}"
   return 1
 }
 
-# Extract the title (first heading line) for a given task number.
+# Extract the first heading line as the title for the given task number.
 extract_task_title() {
   local tasks_file="$1"
   local task_number="$2"
@@ -197,8 +197,8 @@ extract_task_title() {
 
 # --- Context Files ---
 
-# Parse AUTOPILOT_CONTEXT_FILES (colon-separated) into newline-separated list.
-# Resolves paths relative to project_dir. Skips non-existent files.
+# Split AUTOPILOT_CONTEXT_FILES at colons and print one path per line.
+# Resolve relative paths from project_dir. Skip missing files.
 parse_context_files() {
   local project_dir="${1:-.}"
   local context_files="${AUTOPILOT_CONTEXT_FILES:-}"
@@ -208,11 +208,11 @@ parse_context_files() {
   local IFS=':'
   local path
   for path in $context_files; do
-    # Skip empty segments (e.g., leading/trailing colons)
+    # Skip empty segments, including those caused by leading or trailing colons.
     [[ -z "$path" ]] && continue
 
     local resolved
-    # Absolute paths used as-is; relative paths resolved from project_dir
+    # Use absolute paths unchanged. Resolve relative paths from project_dir.
     if [[ "$path" = /* ]]; then
       resolved="$path"
     else

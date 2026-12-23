@@ -3,7 +3,7 @@
 # Pipeline initialization, atomic state reads and writes, logging with rotation,
 # status transitions, counters for retries and test fixes, and locks.
 
-# Guard against double-sourcing.
+# Skip this file if the shell has already sourced it.
 [[ -n "${_AUTOPILOT_STATE_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_STATE_LOADED=1
 
@@ -67,7 +67,7 @@ init_pipeline() {
 
 # --- State Read/Write (Atomic) ---
 
-# Validate that a field name contains only safe identifier characters.
+# Field names must start with a letter or underscore and contain only letters, digits, or underscores.
 _validate_field_name() {
   local field="$1"
   if [[ ! "$field" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
@@ -121,7 +121,7 @@ read_state_multi() {
     fi
     jq_expr="${jq_expr}(.${field} // \"\"), "
   done
-  # Remove trailing comma+space.
+  # Remove the trailing comma and space.
   jq_expr="${jq_expr%, }"
 
   jq -r "$jq_expr" "$state_file" 2>/dev/null
@@ -163,7 +163,7 @@ _write_state_field() {
   fi
 }
 
-# Write a string field to state.json atomically (tmp file + mv).
+# Write a string field to state.json atomically using a temporary file and mv.
 write_state() { _write_state_field "${1:-.}" "--arg" "$2" "$3"; }
 
 # Write a numeric field to state.json atomically.
@@ -181,18 +181,18 @@ _write_state_file() {
 
 # --- Logging ---
 
-# Module-level caches for log_msg. They are an exception to the "all variables
-# must be local" rule: they persist across calls, so log_msg does not fork date
-# or wc -l for every message. They are internal (prefixed with _) and last until
-# the shell exits.
+# The module-level caches for log_msg are an exception to the "all variables
+# must be local" rule. They persist across calls so log_msg need not run date
+# or wc -l for every message. The _ prefix marks the caches as internal.
+# They last until the shell exits.
 _LOG_CACHED_TS=""   # Cached date timestamp string.
 _LOG_LAST_SEC=""    # SECONDS value when timestamp was last computed.
-_LOG_MSG_COUNT=0    # Message counter for throttled rotation checks.
+_LOG_MSG_COUNT=0    # Number of messages since the last log rotation check.
 
-# How many messages between log rotation checks.
+# Number of messages between log rotation checks.
 readonly _LOG_ROTATE_INTERVAL=1000
 
-# Log a message to pipeline.log with timestamp and level, rotating if needed.
+# Write the timestamp, level, and message to pipeline.log. Rotate the log if needed.
 log_msg() {
   local project_dir="${1:-.}"
   local level="$2"
@@ -203,7 +203,7 @@ log_msg() {
   # Skip mkdir when the directory already exists.
   [[ -d "$log_dir" ]] || mkdir -p "$log_dir"
 
-  # Reuse the cached timestamp; fork date only when $SECONDS has changed.
+  # Reuse the cached timestamp. Run date only when $SECONDS changes.
   if [[ "$_LOG_LAST_SEC" != "$SECONDS" ]]; then
     _LOG_CACHED_TS="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
     _LOG_LAST_SEC="$SECONDS"
@@ -211,9 +211,9 @@ log_msg() {
   local timestamp="${_LOG_CACHED_TS:=$(date -u '+%Y-%m-%dT%H:%M:%SZ')}"
   echo "${timestamp} [${level}] ${message}" >> "$log_file"
 
-  # Check for rotation only every _LOG_ROTATE_INTERVAL messages. That makes
-  # AUTOPILOT_MAX_LOG_LINES a soft limit: the log can reach
-  # MAX_LOG_LINES + _LOG_ROTATE_INTERVAL - 1 lines before it is rotated.
+  # Check for rotation every _LOG_ROTATE_INTERVAL messages. AUTOPILOT_MAX_LOG_LINES
+  # is a soft limit because the log can reach MAX_LOG_LINES + _LOG_ROTATE_INTERVAL - 1
+  # lines before rotation.
   _LOG_MSG_COUNT=$(( _LOG_MSG_COUNT + 1 ))
   if (( _LOG_MSG_COUNT >= _LOG_ROTATE_INTERVAL )); then
     _LOG_MSG_COUNT=0
@@ -221,9 +221,9 @@ log_msg() {
   fi
 }
 
-# Rotate the log file when it exceeds AUTOPILOT_MAX_LOG_LINES, keeping the newest
-# AUTOPILOT_MAX_LOG_LINES / 2 lines.
-# log_msg calls this only every _LOG_ROTATE_INTERVAL messages, so the file can
+# Rotate the log when it exceeds AUTOPILOT_MAX_LOG_LINES lines.
+# Keep the newest AUTOPILOT_MAX_LOG_LINES / 2 lines.
+# log_msg checks only every _LOG_ROTATE_INTERVAL messages, so the log can
 # exceed MAX_LOG_LINES by up to _LOG_ROTATE_INTERVAL - 1 lines.
 _rotate_log() {
   local log_file="$1"
@@ -276,7 +276,7 @@ _is_valid_transition() {
 
 # --- Generic Counter Helpers ---
 
-# Read a counter value from state.json (defaults to 0).
+# Read a counter from state.json. Print 0 if the value is empty.
 _get_counter() {
   local project_dir="$1"
   local field="$2"
@@ -311,7 +311,7 @@ _reset_counter() {
 
 # --- Increment-and-Log Helper ---
 
-# Increment a counter and log a warning with the new value and max.
+# Increment the counter and log its new value and maximum in a warning.
 _increment_and_log_counter() {
   local project_dir="${1:-.}"
   local field="$2"
@@ -334,7 +334,7 @@ increment_retry() {
     "Retry" "${AUTOPILOT_MAX_RETRIES}"
 }
 
-# Reset the retry count (e.g., when advancing to next task).
+# Reset the retry count, for example when the pipeline advances to the next task.
 reset_retry() { _reset_counter "${1:-.}" "retry_count"; }
 
 # --- Test Fix Retry Tracking (Public API) ---
@@ -353,7 +353,7 @@ reset_test_fix_retries() { _reset_counter "${1:-.}" "test_fix_retries"; }
 
 # --- Reviewer Retry Tracking (Public API) ---
 
-# Get the current reviewer consecutive failure count.
+# Get the number of consecutive reviewer failures.
 get_reviewer_retries() { _get_counter "${1:-.}" "reviewer_retry_count"; }
 
 # Increment the reviewer retry count on consecutive failures.
@@ -362,31 +362,31 @@ increment_reviewer_retries() {
     "Reviewer retry" "${AUTOPILOT_MAX_REVIEWER_RETRIES:-5}"
 }
 
-# Reset the reviewer retry count (e.g., on successful review).
+# Reset the reviewer retry count, for example when a review succeeds.
 reset_reviewer_retries() { _reset_counter "${1:-.}" "reviewer_retry_count"; }
 
 # --- Reviewer Cooldown (Public API) ---
 
-# Get the reviewer cooldown-until timestamp (epoch seconds, 0 if unset).
+# Get the reviewer cooldown expiration time in epoch seconds. Return 0 if no time is set.
 get_reviewer_cooldown_until() {
   local val
   val="$(_get_counter "${1:-.}" "reviewer_cooldown_until")"
   echo "${val:-0}"
 }
 
-# Set a reviewer cooldown period (epoch seconds when cooldown expires).
+# Set the reviewer cooldown expiration time in epoch seconds.
 set_reviewer_cooldown_until() {
   local project_dir="${1:-.}"
   local until_epoch="$2"
   write_state_num "$project_dir" "reviewer_cooldown_until" "$until_epoch"
 }
 
-# Clear the reviewer cooldown (reset to 0).
+# Clear the reviewer cooldown by setting its expiration time to 0.
 clear_reviewer_cooldown() {
   write_state_num "${1:-.}" "reviewer_cooldown_until" 0
 }
 
-# Check if we are currently in a reviewer cooldown period.
+# Check whether the reviewer cooldown is active.
 is_in_reviewer_cooldown() {
   local project_dir="${1:-.}"
   local cooldown_until
@@ -399,16 +399,16 @@ is_in_reviewer_cooldown() {
 
 # --- Fixer Retry Tracking (Public API) ---
 
-# Get the current fixer crash retry count.
+# Get the number of retries after fixer crashes.
 get_fixer_retries() { _get_counter "${1:-.}" "fixer_retry_count"; }
 
-# Increment the fixer retry count on consecutive fixer crashes.
+# Increment the fixer retry count when the fixer crashes consecutively.
 increment_fixer_retries() {
   _increment_and_log_counter "${1:-.}" "fixer_retry_count" \
     "Fixer retry" "${AUTOPILOT_MAX_FIXER_RETRIES:-1}"
 }
 
-# Reset the fixer retry count (e.g., on successful fix or task advance).
+# Reset the fixer retry count, for example when a fix succeeds or the task advances.
 reset_fixer_retries() { _reset_counter "${1:-.}" "fixer_retry_count"; }
 
 # --- Network Retry Tracking (Public API) ---
@@ -422,31 +422,31 @@ increment_network_retries() {
     "Network retry" "${AUTOPILOT_MAX_NETWORK_RETRIES:-20}"
 }
 
-# Reset the network retry count (e.g., on successful operation).
+# Reset the network retry count, for example when an operation succeeds.
 reset_network_retries() { _reset_counter "${1:-.}" "network_retry_count"; }
 
 # --- Network Cooldown (Public API) ---
 
-# Get the network cooldown-until timestamp (epoch seconds, 0 if unset).
+# Get the network cooldown expiration time in epoch seconds. Return 0 if no time is set.
 get_network_cooldown_until() {
   local val
   val="$(_get_counter "${1:-.}" "network_cooldown_until")"
   echo "${val:-0}"
 }
 
-# Set a network cooldown period (epoch seconds when cooldown expires).
+# Set the network cooldown expiration time in epoch seconds.
 set_network_cooldown_until() {
   local project_dir="${1:-.}"
   local until_epoch="$2"
   write_state_num "$project_dir" "network_cooldown_until" "$until_epoch"
 }
 
-# Clear the network cooldown (reset to 0).
+# Clear the network cooldown by setting its expiration time to 0.
 clear_network_cooldown() {
   write_state_num "${1:-.}" "network_cooldown_until" 0
 }
 
-# Check if we are currently in a network cooldown period.
+# Check whether the network cooldown is active.
 is_in_network_cooldown() {
   local project_dir="${1:-.}"
   local cooldown_until
@@ -462,13 +462,13 @@ is_in_network_cooldown() {
 # Get the current merge retry count.
 get_merge_retries() { _get_counter "${1:-.}" "merge_retry_count"; }
 
-# Increment the merge retry count on consecutive merge failures.
+# Increment the merge retry count when merges fail consecutively.
 increment_merge_retries() {
   _increment_and_log_counter "${1:-.}" "merge_retry_count" \
     "Merge retry" "${AUTOPILOT_MAX_MERGE_RETRIES:-3}"
 }
 
-# Reset the merge retry count (e.g., on successful merge or task advance).
+# Reset the merge retry count, for example when a merge succeeds or the task advances.
 reset_merge_retries() { _reset_counter "${1:-.}" "merge_retry_count"; }
 
 # --- Diff Reduction Retry Tracking (Public API) ---
@@ -487,7 +487,7 @@ reset_diff_reduction_retries() { _reset_counter "${1:-.}" "diff_reduction_retry_
 
 # --- Lock Management ---
 
-# Acquire a named lock atomically. Writes PID to lockfile. Returns 1 if held.
+# Acquire a named lock atomically and write the PID to the lock file. Return 1 if the lock is held.
 acquire_lock() {
   local project_dir="${1:-.}"
   local lock_name="${2:-pipeline}"
@@ -496,12 +496,12 @@ acquire_lock() {
 
   mkdir -p "$lock_dir"
 
-  # Atomic creation via noclobber — prevents TOCTOU race between processes
+  # Use noclobber to create the lock file atomically and prevent a TOCTOU race between processes.
   if (set -C; echo "$$" > "$lock_file") 2>/dev/null; then
     return 0
   fi
 
-  # Lock file exists — check if stale
+  # Check whether the existing lock is stale.
   local existing_pid
   existing_pid="$(cat "$lock_file" 2>/dev/null)"
 
@@ -561,12 +561,12 @@ _is_lock_stale() {
     return 0
   fi
 
-  # Check file age against stale threshold
+  # Check whether the lock file's age exceeds the stale threshold.
   if _is_lock_file_old "$lock_file" "$stale_minutes"; then
     return 0
   fi
 
-  # Lock is held by a live process and is not old
+  # The process is still running and the lock file's age has not exceeded the threshold.
   return 1
 }
 

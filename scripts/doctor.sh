@@ -26,7 +26,7 @@ version_of() {
   esac
 }
 
-# 1. Each tool is on PATH. DEV_TOOLS holds <command>:<brew formula> pairs.
+# 1. Check that each tool is on PATH. DEV_TOOLS lists <command>:<brew formula> pairs.
 for pair in $DEV_TOOLS; do
   cmd="${pair%%:*}"
   formula="${pair#*:}"

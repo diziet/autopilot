@@ -35,8 +35,8 @@ _validate_task_number() {
 
 # --- Log File Selection ---
 
-# Select the most relevant log file for a task from the current pipeline state.
-# Prints the log file path, or nothing (and returns 1) if none is found.
+# Use the current pipeline state to select the most relevant log file for the task.
+# Print its path. If no file qualifies, print nothing and return 1.
 select_log_file() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -47,7 +47,7 @@ select_log_file() {
     return 1
   fi
 
-  # State-specific log file mapping.
+  # Choose which log files to check based on the current pipeline state.
   case "$current_state" in
     test_fixing)
       _find_first_existing_log "$log_dir" \
@@ -67,7 +67,7 @@ select_log_file() {
         "pipeline.log"
       ;;
     *)
-      # Fallback: try all log types in order of specificity.
+      # For other states, try all log types from most to least specific.
       _find_first_existing_log "$log_dir" \
         "fix-tests-task-${task_number}.log" \
         "fixer-task-${task_number}.json" \
@@ -91,7 +91,7 @@ _find_first_existing_log() {
     fi
   done
 
-  # No log files found.
+  # No nonempty log files found.
   return 1
 }
 
@@ -170,8 +170,8 @@ Diagnose the root cause and provide actionable recommendations."
 # --- Diagnosis Execution ---
 
 # Run the diagnostician agent for the current failing task.
-# retry_count comes from the global pipeline state, so task_number must be the
-# pipeline's current task, or the prompt shows the wrong retry count.
+# retry_count comes from the global pipeline state. If task_number differs from
+# the pipeline's current task number, the prompt shows the wrong retry count.
 run_diagnosis() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -195,11 +195,11 @@ run_diagnosis() {
   log_file="$(select_log_file "$project_dir" "$task_number" \
     "$current_state")" || true
 
-  # Read the log content for inclusion in the prompt.
+  # Read the log content for the prompt.
   local log_content
   log_content="$(_read_log_content "$log_file")"
 
-  # Provide a placeholder task body if not given.
+  # Use a placeholder if the task body is empty.
   if [[ -z "$task_body" ]]; then
     task_body="(task body not available)"
   fi

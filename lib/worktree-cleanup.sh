@@ -17,7 +17,7 @@ source "${BASH_SOURCE[0]%/*}/config.sh"
 # shellcheck source=lib/marker.sh
 source "${BASH_SOURCE[0]%/*}/marker.sh"
 
-# Remove the worktree directory for a task (does not delete the branch).
+# Remove the task's worktree directory without deleting its branch.
 cleanup_task_worktree() {
   local project_dir="$1"
   local task_number="$2"
@@ -43,7 +43,7 @@ cleanup_task_worktree() {
   _remove_worktree_dir "$project_dir" "$task_number" "$worktree_path"
 }
 
-# Remove a worktree directory via git, falling back to manual rm.
+# Use git to remove the worktree directory. If git fails, use rm.
 _remove_worktree_dir() {
   local project_dir="$1"
   local task_number="$2"
@@ -68,7 +68,7 @@ _remove_worktree_dir() {
     "Manually removed worktree for task ${task_number}"
 }
 
-# Prune stale worktree metadata when directory is already gone.
+# Prune stale worktree metadata if the directory no longer exists.
 _prune_stale_worktree_metadata() {
   local project_dir="$1"
   local worktree_path="$2"
@@ -80,7 +80,7 @@ _prune_stale_worktree_metadata() {
   fi
 }
 
-# Remove stale worktrees whose tasks are below current_task and branches are gone.
+# Remove a worktree if its task number is less than current_task and its branch no longer exists.
 cleanup_stale_worktrees() {
   local project_dir="$1"
 
@@ -111,7 +111,7 @@ _maybe_cleanup_stale_entry() {
   local dir_name
   dir_name="${entry##*/}"
 
-  # Extract task number from directory name (task-N).
+  # Extract the task number from the directory name (task-N).
   local task_num="${dir_name#task-}"
   if ! [[ "$task_num" =~ ^[0-9]+$ ]]; then
     return 0
@@ -122,7 +122,7 @@ _maybe_cleanup_stale_entry() {
     return 0
   fi
 
-  # Check if branch still exists (local or remote).
+  # Check whether the branch still exists locally or on the remote.
   if _task_branch_still_exists "$project_dir" "$task_num"; then
     log_msg "$project_dir" "DEBUG" \
       "Skipping worktree task-${task_num} — branch still exists"
@@ -161,7 +161,7 @@ _get_dir_mtime() {
   fi
 }
 
-# Remove a single aged worktree directory, falling back to rm -rf.
+# Remove one aged worktree directory. If git fails, use rm -rf.
 _remove_aged_worktree() {
   local project_dir="$1"
   local entry="$2"
@@ -187,8 +187,8 @@ _remove_aged_worktree() {
 }
 
 # Remove all worktrees older than max_age seconds.
-# Handles both task-* and test-* directories under .autopilot/worktrees/.
-# Uses a marker file to throttle how often cleanup runs.
+# Check both task-* and test-* directories under .autopilot/worktrees/.
+# Use a marker file to limit how often cleanup runs.
 cleanup_aged_worktrees() {
   local project_dir="$1"
 
@@ -199,7 +199,7 @@ cleanup_aged_worktrees() {
   local interval="${AUTOPILOT_WORKTREE_CLEANUP_INTERVAL:-3600}"
   local max_age="${AUTOPILOT_WORKTREE_MAX_AGE:-86400}"
 
-  # Disabled when interval is 0.
+  # An interval of 0 disables cleanup.
   if [[ "$interval" -eq 0 ]]; then
     return 0
   fi

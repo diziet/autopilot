@@ -4,7 +4,7 @@
 
 load helpers/test_template
 
-# File-level source — loaded once, inherited by every test.
+# Load review-runner.sh once per test file so every test inherits its definitions.
 source "$BATS_TEST_DIRNAME/../lib/review-runner.sh"
 
 setup_file() {
@@ -36,7 +36,7 @@ setup() {
 
 # --- Shared Helpers ---
 
-# Mock gh CLI as shell function (logs calls, returns canned responses).
+# Mock the gh CLI with a shell function that logs calls and returns predefined responses.
 _mock_gh() {
   gh() {
     echo "gh $*" >> "${GH_MOCK_DIR}/gh-calls.log"
@@ -55,7 +55,7 @@ _mock_gh() {
   export -f gh
 }
 
-# Mock claude CLI as shell function.
+# Mock the claude CLI as a shell function.
 _mock_claude() {
   claude() {
     echo '{"result":"NO_ISSUES_FOUND","session_id":"sess-123"}'
@@ -63,13 +63,13 @@ _mock_claude() {
   export -f claude
 }
 
-# Mock timeout as shell function (skips timeout value, runs command directly).
+# Mock timeout with a shell function that skips the timeout value and runs the command directly.
 _mock_timeout() {
   timeout() { shift; "$@"; }
   export -f timeout
 }
 
-# Set pipeline state for a test.
+# Set the pipeline status for a test.
 _set_state() {
   local status="$1"
   write_state "$TEST_PROJECT_DIR" "status" "$status"

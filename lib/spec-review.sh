@@ -4,7 +4,7 @@
 # Runs every Nth task (AUTOPILOT_SPEC_REVIEW_INTERVAL). Disabled when 0.
 # Uses lib/claude.sh helpers and AUTOPILOT_TIMEOUT_SPEC_REVIEW.
 
-# Guard against double-sourcing.
+# Skip this file if the shell has already sourced it.
 [[ -n "${_AUTOPILOT_SPEC_REVIEW_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_SPEC_REVIEW_LOADED=1
 
@@ -32,7 +32,7 @@ readonly SPEC_REVIEW_SKIP=1
 readonly SPEC_REVIEW_ERROR=2
 export SPEC_REVIEW_OK SPEC_REVIEW_SKIP SPEC_REVIEW_ERROR
 
-# Max characters for GitHub issue body (prevents API failures).
+# Limit the GitHub issue body length in characters to prevent API failures.
 readonly _SPEC_REVIEW_MAX_BODY_LENGTH=60000
 
 # Max bytes for spec file content in prompt.
@@ -41,7 +41,7 @@ readonly _SPEC_REVIEW_MAX_SPEC_BYTES=50000
 # Max bytes for combined diff in prompt.
 readonly _SPEC_REVIEW_MAX_DIFF_BYTES=50000
 
-# Number of recent merged PRs to compare against spec.
+# Number of recently merged PRs to compare against the spec.
 readonly _SPEC_REVIEW_PR_COUNT=5
 
 # --- Interval Check ---
@@ -51,7 +51,7 @@ should_run_spec_review() {
   local task_number="$1"
   local interval="${AUTOPILOT_SPEC_REVIEW_INTERVAL:-5}"
 
-  # Disabled when interval is 0.
+  # An interval of 0 disables spec review.
   if [[ "$interval" -eq 0 ]]; then
     return 1
   fi
@@ -61,7 +61,7 @@ should_run_spec_review() {
     return 1
   fi
 
-  # Validate interval is a positive integer.
+  # Check that the interval is a positive integer.
   if [[ ! "$interval" =~ ^[0-9]+$ ]]; then
     return 1
   fi
@@ -71,9 +71,9 @@ should_run_spec_review() {
 
 # --- Spec File Reading ---
 
-# Get the spec file path from context files or tasks file fallback.
-# Outputs two lines: line 1 = file path, line 2 = source ("context-files" or "tasks-file").
-# Outputs nothing when no spec file is found.
+# Look for the spec file in the context files first. If none is found, try the tasks file.
+# Print the path on line 1 and the source ("context-files" or "tasks-file") on line 2.
+# Print nothing if neither source provides a spec file.
 _get_spec_file() {
   local project_dir="${1:-.}"
 
@@ -85,7 +85,7 @@ _get_spec_file() {
     return 0
   fi
 
-  # Fall back to auto-detected tasks file.
+  # If the context files provide no spec path, try the auto-detected tasks file.
   spec_file="$(detect_tasks_file "$project_dir")" || true
   if [[ -n "$spec_file" ]]; then
     printf '%s\n%s\n' "$spec_file" "tasks-file"
@@ -161,7 +161,7 @@ _fetch_combined_diff() {
     return 1
   fi
 
-  # Truncate to prevent ARG_MAX issues.
+  # Truncate the combined diff to avoid exceeding ARG_MAX.
   echo "${combined_diff:0:$max_bytes}"
 }
 

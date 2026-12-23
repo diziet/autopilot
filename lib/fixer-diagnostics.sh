@@ -3,7 +3,7 @@
 # Pre-spawn validation, post-spawn logging, stderr preservation,
 # empty-output retry backoff, and session resume fallback detection.
 
-# Guard against double-sourcing.
+# Prevent this file from being sourced twice.
 [[ -n "${_AUTOPILOT_FIXER_DIAGNOSTICS_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_FIXER_DIAGNOSTICS_LOADED=1
 
@@ -12,7 +12,7 @@ source "${BASH_SOURCE[0]%/*}/state.sh"
 
 # --- Helpers ---
 
-# Get file size in bytes, or 0 if file is missing.
+# Get the file size in bytes or 0 if the file is missing.
 _get_file_size() {
   local file="$1"
   if [[ -f "$file" ]]; then
@@ -24,7 +24,7 @@ _get_file_size() {
 
 # --- Fixer Health Check ---
 
-# Validate fixer prerequisites before spawning. Returns 1 on failure.
+# Check the prerequisites before starting the fixer. Return 1 if a check fails.
 _fixer_health_check() {
   local project_dir="$1"
   local user_prompt="$2"
@@ -47,7 +47,7 @@ _fixer_health_check() {
 
 # --- Fixer Post-Spawn Diagnostics ---
 
-# Log post-fixer diagnostics: exit code, output size, JSON validity.
+# After the fixer exits, log its exit code, output size, and whether the output is valid JSON.
 _log_fixer_diagnostics() {
   local project_dir="$1"
   local task_number="$2"
@@ -87,7 +87,7 @@ _preserve_fixer_stderr() {
   fi
 }
 
-# Sleep for retry_delay seconds when the fixer produced empty output. Always returns 0.
+# Sleep for retry_delay seconds if the fixer produced no output. Always return 0.
 _fixer_empty_output_backoff() {
   local project_dir="$1"
   local output_file="$2"
@@ -149,7 +149,7 @@ _resolve_session_id() {
 
 # --- Session Resume Fallback ---
 
-# Check if stderr indicates a missing/expired Claude session.
+# Check whether stderr indicates that the Claude session is missing or expired.
 _check_session_not_found() {
   local stderr_file="$1"
 
@@ -157,7 +157,7 @@ _check_session_not_found() {
   grep -qi "No conversation found" "$stderr_file" 2>/dev/null
 }
 
-# Delete stale coder/fixer JSON files that contain a bad session ID.
+# Delete stale coder and fixer JSON files that contain an invalid session ID.
 _delete_stale_session_files() {
   local project_dir="$1"
   local task_number="$2"

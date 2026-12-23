@@ -3,7 +3,7 @@
 # Creates one RAM disk per invocation, so worktrees that run `make test` at the
 # same time do not share a volume. Also detaches stale volumes.
 
-# Guard against double-sourcing.
+# Skip initialization if this file has already been sourced.
 [[ -n "${_AUTOPILOT_RAMDISK_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_RAMDISK_LOADED=1
 
@@ -16,7 +16,7 @@ readonly _DISKUTIL_TIMEOUT="${AUTOPILOT_RAMDISK_TIMEOUT:-10}"
 # Size: 1 GB = 2097152 512-byte sectors.
 readonly _RAMDISK_SECTORS=2097152
 
-# Run a command with a timeout, falling back to direct execution if timeout(1) is unavailable.
+# Run the command with a timeout. If timeout(1) is unavailable, run the command directly.
 _run_with_timeout() {
   local secs="$1"; shift
   if command -v timeout >/dev/null 2>&1; then
@@ -26,7 +26,7 @@ _run_with_timeout() {
   fi
 }
 
-# Detach a RAM disk by device node. Pass --force for force detach.
+# Detach a RAM disk by device node. Pass --force to force the detach.
 detach_ramdisk() {
   local force=""
   if [[ "${1:-}" == "--force" ]]; then
@@ -52,7 +52,7 @@ cleanup_stale_ramdisks() {
     # Find the device node for this volume.
     dev_node="$(diskutil info "$mount_point" 2>/dev/null | awk '/Device Node:/{print $NF}')"
     if [[ -n "$dev_node" ]]; then
-      # Attempt non-force detach — the OS will reject if the volume is in use.
+      # Try to detach the volume without --force. The OS rejects the request if the volume is in use.
       detach_ramdisk "$dev_node"
     fi
   done < <(_list_autopilot_volumes)
@@ -67,9 +67,9 @@ _list_autopilot_volumes() {
   done
 }
 
-# Create a unique RAM disk for test temp files.
-# Prints "device_node mount_path" (space-separated) on success.
-# Returns non-zero on failure.
+# Create a unique RAM disk for temporary test files.
+# On success, print "device_node mount_path" with a space between the values.
+# On failure, return a non-zero status.
 create_ramdisk() {
   # Only works on macOS with hdiutil.
   if [[ "$(uname)" != "Darwin" ]] || ! command -v hdiutil >/dev/null 2>&1; then
@@ -79,7 +79,7 @@ create_ramdisk() {
   # Clean up stale volumes first.
   cleanup_stale_ramdisks
 
-  # Use PID for uniqueness across concurrent invocations.
+  # Include the PID in the volume name so concurrent runs use different names.
   local vol_name="${_RAMDISK_PREFIX}-$$"
 
   # Allocate the RAM disk device.
@@ -91,7 +91,7 @@ create_ramdisk() {
 
   # Format with a timeout to avoid hanging on volume name conflicts.
   if ! _run_with_timeout "${_DISKUTIL_TIMEOUT}" diskutil erasevolume HFS+ "$vol_name" "$dev_node" >/dev/null 2>&1; then
-    # On timeout or failure, force-detach the device; the caller then uses the regular disk.
+    # If formatting times out or fails, force-detach the device. The caller then uses the regular disk.
     detach_ramdisk --force "$dev_node"
     return 1
   fi

@@ -3,7 +3,7 @@
 # Resolves the correct md5 command across macOS (md5) and Linux (md5sum),
 # including fallback to absolute paths for minimal-PATH environments (launchd).
 
-# Guard against double-sourcing.
+# Skip this file if the shell has already sourced it.
 [[ -n "${_AUTOPILOT_HASH_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_HASH_LOADED=1
 
@@ -23,7 +23,7 @@ _resolve_md5_cmd() {
   fi
 }
 
-# Compute an MD5 hash of stdin content. Always outputs a bare hex digest.
+# Compute the MD5 hash of stdin and print only the hexadecimal digest.
 _compute_hash() {
   local cmd
   cmd="$(_resolve_md5_cmd)" || {

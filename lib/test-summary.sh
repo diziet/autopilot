@@ -3,18 +3,18 @@
 # Calls the framework-specific parsers in lib/test-parsers.sh.
 # Detects timeout kills (exit code 124/137 from `timeout` command).
 
-# Guard against double-sourcing.
+# Prevent the shell from sourcing this file twice.
 [[ -n "${_AUTOPILOT_TEST_SUMMARY_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_TEST_SUMMARY_LOADED=1
 
 # shellcheck source=lib/test-parsers.sh
 source "${BASH_SOURCE[0]%/*}/test-parsers.sh"
 
-# Exit codes that indicate the process was killed by `timeout`.
+# Exit codes that indicate `timeout` killed the process.
 readonly _TIMEOUT_EXIT_CODE=124
 readonly _SIGNAL_KILL_EXIT_CODE=137
 
-# Order to try all parsers when framework is unknown.
+# Try all parsers in this order when the test framework is unknown.
 readonly _ALL_FRAMEWORKS="bats pytest jest rspec go cargo junit"
 
 # --- Timeout Detection ---
@@ -29,7 +29,7 @@ is_timeout_exit() {
 
 # --- Framework Detection from Command ---
 
-# Map a test command to a framework name for parser selection.
+# Get the framework name from the test command to select a parser.
 _detect_framework_from_cmd() {
   local test_cmd="$1"
   case "$test_cmd" in
@@ -47,7 +47,7 @@ _detect_framework_from_cmd() {
 
 # --- Parser Dispatch ---
 
-# Try a specific parser by framework name. Echoes "total passed failed" or empty.
+# Try the parser for the named framework. Print "total passed failed" or nothing.
 _try_parser() {
   local framework="$1"
   local output="$2"
@@ -63,7 +63,7 @@ _try_parser() {
   esac
 }
 
-# Extract framework-specific duration. Echoes seconds or empty.
+# Use the framework's duration parser. Print the duration in seconds or nothing.
 _try_duration_parser() {
   local framework="$1"
   local output="$2"
@@ -110,7 +110,7 @@ format_test_summary() {
 
 # --- Test Count Extraction ---
 
-# Extract total and passed counts from test output. Echoes "total passed".
+# Read the total and passed test counts from the output and print "total passed".
 _extract_test_counts() {
   local output="$1"
   [[ -z "$output" ]] && { echo "0 0"; return; }
@@ -142,7 +142,7 @@ parse_test_summary() {
 
   [[ -z "$output" ]] && return 0
 
-  # Determine which framework to try based on test command.
+  # Use the test command to choose which framework's parser to try first.
   local framework=""
   if [[ -n "$test_cmd" ]]; then
     framework="$(_detect_framework_from_cmd "$test_cmd")"
@@ -153,7 +153,7 @@ parse_test_summary() {
     parsed="$(_try_parser "$framework" "$output")"
   fi
 
-  # If no result yet, try all parsers in order.
+  # If no parser has returned a result, try each parser in order.
   if [[ -z "$parsed" ]]; then
     local fw
     for fw in $_ALL_FRAMEWORKS; do
@@ -176,14 +176,14 @@ parse_test_summary() {
     return 0
   fi
 
-  # Timeout with no parseable output — still report the timeout.
+  # Report the timeout even if no parser recognized the output.
   if is_timeout_exit "$exit_code"; then
     format_test_summary "0" "0" "0" \
       "$duration" "$exit_code" "$timeout_seconds"
     return 0
   fi
 
-  # No parser matched and there was no timeout: print nothing and return 0.
+  # If no parser matched and the test run did not time out, print nothing and return 0.
   # Callers treat empty output as "no summary".
   return 0
 }

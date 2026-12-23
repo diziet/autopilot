@@ -14,8 +14,8 @@ source "${BASH_SOURCE[0]%/*}/gh.sh"
 
 # --- PR Title/Body Extraction ---
 
-# Resolve the raw heading line for a task from the tasks file.
-# Returns the heading (e.g. "## Task 1: Setup scaffold") or empty string.
+# Read the task's raw heading line from the tasks file.
+# Return the heading (e.g. "## Task 1: Setup scaffold") or an empty string.
 resolve_task_title() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -27,8 +27,8 @@ resolve_task_title() {
   extract_task_title "$tasks_file" "$task_number" 2>/dev/null
 }
 
-# Build a PR title from the tasks file header for a given task number.
-# Returns "Task N: <title>" on success, falls back to _extract_pr_title.
+# Build the PR title from the heading for the given task number in the tasks file.
+# Return "Task N: <title>" on success. Otherwise, call _extract_pr_title.
 build_pr_title() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -45,23 +45,23 @@ build_pr_title() {
     fi
   fi
 
-  # Fallback: use commit-message-based extraction.
+  # If the heading yields no title, extract the title from the commit message.
   _extract_pr_title "" "$project_dir"
 }
 
-# Parse "Task N: <title>" from a markdown heading line.
-# Strips the leading `## ` or `### ` and rewrites a `PR N` prefix as `Task N`.
+# Parse "Task N: <title>" from a Markdown heading.
+# Remove the leading `## ` or `### ` and replace a `PR N` prefix with `Task N`.
 _parse_title_from_heading() {
   local heading="$1"
 
-  # Strip leading markdown heading markers (## or ###) and whitespace.
+  # Remove the leading Markdown heading markers (## or ###) and whitespace.
   local stripped
   stripped="${heading#\#\#\# }"
   if [[ "$stripped" == "$heading" ]]; then
     stripped="${heading#\#\# }"
   fi
 
-  # Convert "PR N:" prefix to "Task N:" for consistency.
+  # Replace the "PR N:" prefix with "Task N:" for consistency.
   if [[ "$stripped" =~ ^PR[[:space:]]+([0-9]+)(.*) ]]; then
     local num="${BASH_REMATCH[1]}"
     local rest="${BASH_REMATCH[2]}"
@@ -101,13 +101,13 @@ _extract_pr_title() {
   return 1
 }
 
-# Search for TITLE: prefix anywhere in text, return first match.
+# Search the entire text for the TITLE: prefix and return the first match.
 _search_title_prefix() {
   local text="$1"
   local line title
 
   while IFS= read -r line; do
-    # Match lines starting with TITLE: (case-sensitive, optional whitespace).
+    # Match the case-sensitive TITLE: prefix at the start of a line. Allow whitespace before and after it.
     if [[ "$line" =~ ^[[:space:]]*TITLE:[[:space:]]*(.*) ]]; then
       title="${BASH_REMATCH[1]}"
       title="$(_strip_quotes "$title")"
@@ -191,8 +191,8 @@ _extract_pr_body() {
 
 # --- PR Creation ---
 
-# Create a PR for the given task using gh CLI.
-# Title is optional — defaults to build_pr_title if not provided.
+# Create a PR for the task using the gh CLI.
+# If the caller omits the title, use build_pr_title to generate it.
 create_task_pr() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -202,7 +202,7 @@ create_task_pr() {
   local target
   target="$(_resolve_checkout_target "$project_dir")"
 
-  # Default to task-header-based title if not provided.
+  # If the title is empty, build it from the task header.
   if [[ -z "$title" ]]; then
     title="$(build_pr_title "$project_dir" "$task_number")" || true
   fi
@@ -260,8 +260,8 @@ detect_task_pr() {
 
 # --- Draft PR Management ---
 
-# Create a draft PR with a placeholder body, so the task is visible on GitHub
-# while the coder works. Prints the PR URL on success.
+# Create a draft PR with a placeholder body so the task is visible on GitHub
+# while the coder works. Print the PR URL on success.
 create_draft_pr() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -299,7 +299,7 @@ create_draft_pr() {
   echo "$pr_url"
 }
 
-# Convert a draft PR to ready for review.
+# Mark a draft PR as ready for review.
 mark_pr_ready() {
   local project_dir="${1:-.}"
   local pr_number="$2"
@@ -348,7 +348,7 @@ generate_pr_body() {
     return 0
   fi
 
-  # Truncate diff to avoid E2BIG when passing as CLI argument.
+  # Truncate the diff to avoid E2BIG when passing it as a CLI argument.
   local diff_bytes
   diff_bytes="${#diff_content}"
   if [[ "$diff_bytes" -gt "$max_diff_bytes" ]]; then
@@ -379,9 +379,9 @@ generate_pr_body() {
   echo "$body"
 }
 
-# Build a footer recording the coder's resolved model for the PR body.
-# Falls back to the configured AUTOPILOT_CLAUDE_MODEL alias; omits the footer
-# entirely if neither a resolved model nor a configured alias is available.
+# Include the coder's resolved model in the PR body footer.
+# If the resolved model is unavailable, use the configured AUTOPILOT_CLAUDE_MODEL
+# alias. If neither is available, omit the footer.
 _build_model_footer() {
   local project_dir="$1"
   local task_number="$2"
@@ -393,12 +393,12 @@ _build_model_footer() {
     return 0
   fi
 
-  # build_model_attribution already includes the effort level, read from the
-  # coder's config dir, so the footer shows it next to the model.
+  # build_model_attribution reads the effort level from the coder's config
+  # directory and includes it next to the model in the footer.
   printf '\n\n---\n%s' "$attribution"
 }
 
-# Build the prompt for PR body generation from a diff.
+# Build the prompt that asks Claude to generate the PR body from a diff.
 _build_pr_body_prompt() {
   local task_number="$1"
   local task_title="$2"

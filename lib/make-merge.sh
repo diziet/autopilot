@@ -6,7 +6,7 @@
 # ran in and deletes the local branch. It refuses a worktree with an untracked
 # or modified file, so its output goes to the project dir's .autopilot/logs/.
 
-# Guard against double-sourcing.
+# Skip initialization if this script has already been sourced.
 [[ -n "${_AUTOPILOT_MAKE_MERGE_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_MAKE_MERGE_LOADED=1
 
@@ -14,14 +14,14 @@ readonly _AUTOPILOT_MAKE_MERGE_LOADED=1
 # shellcheck source=lib/state.sh
 source "${BASH_SOURCE[0]%/*}/state.sh"
 
-# make_merge_pr returns this when the gate failed on the preview merge.
+# make_merge_pr returns this code when the gate fails on the preview merge.
 readonly MAKE_MERGE_GATE_FAILED=2
 
-# Lines of `make merge` output copied into the fixer's diagnosis hints.
+# Number of lines of `make merge` output to include in the fixer's diagnosis hints.
 readonly _MAKE_MERGE_HINT_LINES=100
 
-# Check whether dir's Makefile has a `merge` rule whose recipe runs scripts/merge.py.
-# Blank and comment lines inside the recipe do not end it; `merge :=` is a variable.
+# Check whether the Makefile in dir has a `merge` rule that runs scripts/merge.py.
+# Blank lines and comments do not end the recipe. `merge :=` assigns a variable.
 has_make_merge_target() {
   local makefile="$1/Makefile"
   [[ -f "$makefile" ]] || return 1
@@ -42,10 +42,10 @@ make_merge_log_path() {
   echo "${project_dir}/.autopilot/logs/make-merge-task-${task_number}.log"
 }
 
-# Print the TMPDIR for make merge: TMPDIR, else the macOS per-user temp dir.
-# launchd starts the dispatcher without TMPDIR. The target's gate lock is
-# $TMPDIR/<repo>-gate.lock, so without this the daemon's `make merge` would lock
-# /tmp/<repo>-gate.lock and not queue behind interactive gates.
+# Print TMPDIR for make merge. If TMPDIR is unset or empty, use the macOS user's temp directory.
+# launchd starts the dispatcher without TMPDIR. The gate uses $TMPDIR/<repo>-gate.lock.
+# Without the fallback, the daemon's `make merge` would lock /tmp/<repo>-gate.lock
+# and would not wait for interactive gates to finish.
 _make_merge_tmpdir() {
   if [[ -n "${TMPDIR:-}" ]]; then
     echo "$TMPDIR"
@@ -54,8 +54,8 @@ _make_merge_tmpdir() {
   getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true
 }
 
-# Run `make merge pr=N` in task_dir under timeout_merge, with stdin closed.
-# Prints make's combined output; returns make's exit code (124 on timeout).
+# Run `make merge pr=N` in task_dir with stdin closed and a timeout of timeout_merge.
+# Print make's combined output and return its exit code. Return 124 on timeout.
 _run_make_merge() {
   local task_dir="$1"
   local pr_number="$2"
@@ -72,8 +72,8 @@ _run_make_merge() {
   ) 2>&1
 }
 
-# Print the reason make merge failed: scripts/merge.py's refusal line, else the
-# last non-empty output line.
+# Print the last refusal line from scripts/merge.py to explain why make merge failed.
+# If there is no refusal line, print the last non-empty line of output.
 _make_merge_reason() {
   local log_file="$1"
   local reason
@@ -84,10 +84,10 @@ _make_merge_reason() {
   echo "${reason:-no output}"
 }
 
-# Log why make merge failed. Returns MAKE_MERGE_GATE_FAILED for a gate failure
-# on the preview merge and 1 for any other failure.
-# The exit code already said the PR did not merge; the refusal text only picks
-# the path. scripts/merge.py words a gate failure "refused (closed): gate failed".
+# Log why make merge failed. Return MAKE_MERGE_GATE_FAILED if the gate failed
+# on the preview merge. Return 1 for any other failure.
+# The exit code establishes that the PR did not merge. Use the refusal text only
+# to identify a gate failure. scripts/merge.py reports "refused (closed): gate failed".
 _report_make_merge_failure() {
   local project_dir="$1"
   local pr_number="$2"
@@ -112,11 +112,11 @@ _report_make_merge_failure() {
   return 1
 }
 
-# Run `make merge pr=N` in task_dir. Returns 0 when make exits 0,
-# MAKE_MERGE_GATE_FAILED when the gate failed on the preview merge, 1 otherwise.
-# TODO: `make merge` leaves the remote branch autopilot/task-N on origin (the
-# repos checked on 2026-09-25 have delete_branch_on_merge off), while
-# squash_merge_pr deletes it. Delete it here if the leftover branches become a problem.
+# Run `make merge pr=N` in task_dir. Return 0 if make exits 0. If the gate fails
+# on the preview merge, return MAKE_MERGE_GATE_FAILED. Otherwise, return 1.
+# TODO: `make merge` leaves autopilot/task-N on origin. The repos checked on
+# 2026-09-25 had delete_branch_on_merge off. squash_merge_pr deletes the branch.
+# Delete it here if the remaining branches become a problem.
 make_merge_pr() {
   local project_dir="$1"
   local task_number="$2"
@@ -149,8 +149,8 @@ make_merge_pr() {
   _report_make_merge_failure "$project_dir" "$pr_number" "$exit_code" "$log_file"
 }
 
-# Print diagnosis hints for the fixer after the make merge gate failed: what
-# happened, and the last _MAKE_MERGE_HINT_LINES lines of make merge output.
+# If the make merge gate fails, print diagnosis hints for the fixer.
+# Describe the failure and include the last _MAKE_MERGE_HINT_LINES lines of make merge output.
 build_make_merge_gate_hints() {
   local project_dir="$1"
   local task_number="$2"

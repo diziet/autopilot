@@ -24,11 +24,11 @@ source "${BASH_SOURCE[0]%/*}/gh.sh"
 
 # --- Repo Slug ---
 
-# Cache for get_repo_slug: repo slug never changes during a pipeline run.
+# Cache the result of get_repo_slug because the repo slug stays constant during a pipeline run.
 _CACHED_REPO_SLUG=""
 _CACHED_REPO_SLUG_DIR=""
 
-# Reset all git-ops caches. Call in test setup for isolation.
+# Reset all git-ops caches. Call this function during test setup to isolate tests.
 _reset_git_ops_caches() {
   _CACHED_REPO_SLUG=""
   _CACHED_REPO_SLUG_DIR=""
@@ -37,7 +37,7 @@ _reset_git_ops_caches() {
   _CACHED_BRANCH_PREFIX=""
 }
 
-# Derive OWNER/REPO slug from the git remote URL. Cached after first call.
+# Derive the OWNER/REPO slug from the Git remote URL and cache it after the first call.
 get_repo_slug() {
   local project_dir="${1:-.}"
 
@@ -50,7 +50,7 @@ get_repo_slug() {
   local url
   url="$(git -C "$project_dir" remote get-url origin 2>/dev/null)" || return 1
 
-  # Strip .git suffix, then extract owner/repo from various URL forms.
+  # Remove the .git suffix, then extract owner/repo from the supported URL formats.
   url="${url%.git}"
   if [[ "$url" =~ github\.com[:/]([^/]+/[^/]+)$ ]]; then
     _CACHED_REPO_SLUG="${BASH_REMATCH[1]}"
@@ -64,8 +64,8 @@ get_repo_slug() {
 
 # --- Branch Operations ---
 
-# Detect the default branch name (main or master) for a repo.
-# Uses symbolic-ref to find origin's HEAD, falls back to main.
+# Detect the repo's default branch (main or master) with symbolic-ref on origin's HEAD.
+# If that fails, check local branches before falling back to main.
 detect_default_branch() {
   local project_dir="${1:-.}"
 
@@ -87,7 +87,7 @@ detect_default_branch() {
     return 0
   fi
 
-  # Last resort: default to main.
+  # Default to main if neither local branch exists.
   echo "main"
 }
 
@@ -97,17 +97,17 @@ _validate_worktree_task_num() {
   [[ "$task_number" =~ ^[0-9]+$ ]]
 }
 
-# Cache for build_branch_name: deterministic for a given task number + prefix.
+# Cache the result of build_branch_name because the same task number and prefix always give the same name.
 _CACHED_BRANCH_NAME=""
 _CACHED_BRANCH_TASK=""
 _CACHED_BRANCH_PREFIX=""
 
-# Build the branch name for a given task number. Cached per task+prefix.
+# Build the branch name and cache it by task number and prefix.
 build_branch_name() {
   local task_number="$1"
   local prefix="${AUTOPILOT_BRANCH_PREFIX:-autopilot}"
 
-  # Return cached value if available for this task number and prefix.
+  # Return the cached branch name if the task number and prefix match.
   if [[ -n "$_CACHED_BRANCH_NAME" \
      && "$_CACHED_BRANCH_TASK" == "$task_number" \
      && "$_CACHED_BRANCH_PREFIX" == "$prefix" ]]; then
@@ -137,8 +137,8 @@ _use_worktrees() {
   [[ "${AUTOPILOT_USE_WORKTREES:-true}" == "true" ]]
 }
 
-# Resolve the effective working directory for a task.
-# In worktree mode, returns the worktree path. In direct mode, returns project_dir.
+# Return the task's worktree path in worktree mode.
+# In direct mode, return project_dir.
 resolve_task_dir() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -149,9 +149,9 @@ resolve_task_dir() {
   fi
 }
 
-# Create and checkout a new branch for the given task.
-# In worktree mode, creates a git worktree at .autopilot/worktrees/task-N/.
-# In direct mode, checks out the branch in the project working tree.
+# Create and check out a new branch for the task.
+# In worktree mode, create a Git worktree at .autopilot/worktrees/task-N/.
+# In direct mode, check out the branch in the project's working tree.
 create_task_branch() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -174,7 +174,7 @@ create_task_branch() {
   fi
 }
 
-# Symlink a file or directory into the worktree if it exists in source but not target.
+# Create a symlink in the worktree if the source file or directory exists and the destination is missing.
 _symlink_if_missing() {
   local src="$1"
   local dst="$2"
@@ -188,8 +188,8 @@ _symlink_if_missing() {
   fi
 }
 
-# Symlink CLAUDE.md and .claude/ from main tree into a worktree.
-# Only creates symlinks for items present in project_dir but missing from worktree.
+# Create symlinks in the worktree to CLAUDE.md and .claude/ in the main tree.
+# Link each item only if it exists in project_dir and is missing from the worktree.
 _setup_worktree_symlinks() {
   local project_dir="$1"
   local worktree_path="$2"
@@ -248,9 +248,9 @@ _create_task_branch_direct() {
   log_msg "$project_dir" "INFO" "Created branch: ${branch_name} from ${target}"
 }
 
-# Delete a task branch locally and remotely.
-# In worktree mode, removes the worktree first, then deletes the branch.
-# In direct mode, switches away from the branch if checked out, then deletes.
+# Delete the task branch locally and remotely.
+# In worktree mode, remove the worktree before deleting the branch.
+# In direct mode, switch to another branch first if the task branch is checked out.
 delete_task_branch() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -296,8 +296,8 @@ _delete_task_branch_worktree() {
   local worktree_path
   worktree_path="$(get_task_worktree_path "$project_dir" "$task_number")"
 
-  # Remove the worktree if it exists. --force also removes a dirty worktree,
-  # which a crashed coder can leave behind.
+  # Remove the worktree if it exists. Use --force to remove it even if a coder
+  # crashed and left uncommitted changes.
   if [[ -d "$worktree_path" ]]; then
     if ! git -C "$project_dir" worktree remove --force "$worktree_path" 2>/dev/null; then
       log_msg "$project_dir" "WARNING" \
@@ -306,8 +306,8 @@ _delete_task_branch_worktree() {
     fi
   fi
 
-  # Prune stale worktree metadata before branch deletion. Without this,
-  # git refuses to delete a branch it thinks is still checked out in a worktree.
+  # Prune stale worktree metadata before deleting the branch.
+  # Git refuses to delete a branch that its records still list as checked out in a worktree.
   git -C "$project_dir" worktree prune 2>/dev/null || true
 
   _delete_branch_local_and_remote "$project_dir" "$branch_name"
@@ -318,7 +318,7 @@ _delete_task_branch_direct() {
   local project_dir="$1"
   local branch_name="$2"
 
-  # Cannot delete the currently checked-out branch — switch away first.
+  # Switch branches first because Git cannot delete the checked-out branch.
   local current_branch
   current_branch="$(git -C "$project_dir" rev-parse --abbrev-ref HEAD 2>/dev/null)" || true
   if [[ "$current_branch" == "$branch_name" ]]; then
@@ -331,15 +331,15 @@ _delete_task_branch_direct() {
         "Cannot switch away from ${branch_name} — force checkout ${checkout_target} failed: ${checkout_err}"
       return 1
     fi
-    # Remove untracked files, so they do not carry over to the next branch.
+    # Remove untracked files so they do not remain in the next branch's working tree.
     git -C "$project_dir" clean -fd >/dev/null 2>&1 || true
   fi
 
   _delete_branch_local_and_remote "$project_dir" "$branch_name"
 }
 
-# Resolve which branch to checkout when switching away from a task branch.
-# Uses AUTOPILOT_TARGET_BRANCH if set, otherwise detects the default branch.
+# Choose the branch to check out when switching away from a task branch.
+# Use AUTOPILOT_TARGET_BRANCH if set. Otherwise, detect the default branch.
 _resolve_checkout_target() {
   local project_dir="${1:-.}"
   local target="${AUTOPILOT_TARGET_BRANCH:-}"
@@ -352,7 +352,7 @@ _resolve_checkout_target() {
   detect_default_branch "$project_dir"
 }
 
-# Check if a task branch already exists (locally, remotely, or as worktree).
+# Check whether the task has a local branch, a remote branch or a worktree.
 task_branch_exists() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -368,7 +368,7 @@ task_branch_exists() {
     fi
   fi
 
-  # Check local branch, then remote.
+  # Check for the local branch first, then the remote branch.
   if git -C "$project_dir" rev-parse --verify "$branch_name" >/dev/null 2>&1; then
     return 0
   fi

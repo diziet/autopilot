@@ -3,7 +3,7 @@
 # Saves, reads, and truncates test output for fixer/test-fixer prompts.
 # Provides shared helpers for output validation and constants.
 
-# Guard against double-sourcing.
+# Prevent the shell from sourcing this file twice.
 [[ -n "${_AUTOPILOT_TEST_OUTPUT_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_TEST_OUTPUT_LOADED=1
 
@@ -15,7 +15,7 @@ source "${BASH_SOURCE[0]%/*}/state.sh"
 # Shared instruction text for test failure prompts.
 readonly _TEST_FAILURE_INSTRUCTION="The following tests are failing. Some may be caused by your changes, others may be pre-existing. Fix all of them."
 
-# Build the per-task test output file path.
+# Build the path to the task's test output file.
 _task_test_output_path() {
   local project_dir="$1"
   local task_number="$2"
@@ -53,7 +53,7 @@ save_task_test_output() {
   log_msg "$project_dir" "INFO" "Saved test output for task ${task_number}"
 }
 
-# Save raw test output string as a per-task test output file.
+# Save the raw test output string to the task's test output file.
 save_task_test_output_raw() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -89,8 +89,8 @@ truncate_test_output() {
   fi
 }
 
-# Parse truncation sentinel from truncate_test_output result.
-# Returns 0 and echoes total lines if truncated, returns 1 if not.
+# Parse the truncation sentinel in the output of truncate_test_output.
+# If the sentinel is present, print the original line count and return 0. Otherwise, return 1.
 _parse_truncation_sentinel() {
   local text="$1"
   local last_line
@@ -102,13 +102,13 @@ _parse_truncation_sentinel() {
   return 1
 }
 
-# Strip the truncation sentinel line from truncated output.
+# Remove the sentinel line from truncated output.
 _strip_truncation_sentinel() {
   local text="$1"
   printf '%s\n' "$text" | sed '$d'
 }
 
-# Read per-task test output, truncated to AUTOPILOT_MAX_TEST_OUTPUT lines.
+# Read the task's test output and limit it to AUTOPILOT_MAX_TEST_OUTPUT lines.
 read_task_test_output() {
   local project_dir="${1:-.}"
   local task_number="$2"
