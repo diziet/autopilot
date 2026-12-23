@@ -3,7 +3,7 @@
 # Provides the quick guards, bootstrap and lock, and argument parsing, so the
 # bin/ entry points stay short.
 
-# Guard against double-sourcing.
+# Prevent this file from being sourced twice.
 [[ -n "${_AUTOPILOT_ENTRY_COMMON_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_ENTRY_COMMON_LOADED=1
 
@@ -22,9 +22,9 @@ resolve_script_path() {
   echo "$source"
 }
 
-# Resolve PROJECT_DIR from a raw argument (defaults to pwd).
-# Prints the absolute path that pwd reports, so symlinks are not resolved.
-# If cd fails, prints an empty line and still returns 0.
+# Resolve PROJECT_DIR from the raw argument. The default is pwd.
+# Print the absolute path reported by pwd without resolving symlinks.
+# If cd fails, print an empty line and return 0.
 resolve_project_dir() {
   local raw="${1:-.}"
   (cd "$raw" && pwd) || echo ""
@@ -36,7 +36,7 @@ resolve_lib_dir() {
   # Follow symlinks to the real script location.
   script_path="$(resolve_script_path "$script_path")"
   local script_dir="${script_path%/*}"
-  # Resolve to an absolute path (handles relative paths and .. segments).
+  # Convert the script directory to an absolute path, resolving relative paths and .. segments.
   script_dir="$(cd "$script_dir" && pwd)"
   echo "${script_dir}/../lib"
 }
@@ -101,7 +101,7 @@ parse_base_args() {
   done
 }
 
-# Read PAUSE file content with whitespace stripped. Empty string if missing or blank.
+# Read PAUSE and remove all whitespace. A missing or blank file yields an empty string.
 _read_pause_content() {
   local pause_file="${1}/.autopilot/PAUSE"
   if [[ -f "$pause_file" ]]; then
@@ -109,16 +109,16 @@ _read_pause_content() {
   fi
 }
 
-# Check quick guards: PAUSE file and lock PID liveness.
-# Returns 0 if the entry point should proceed, 1 if it should exit immediately.
-# Soft pause (empty PAUSE file) allows the tick to proceed; check_soft_pause
-# re-reads the file from disk at each phase boundary to decide whether to stop.
+# Check the PAUSE file and whether the process with the lock PID is running.
+# Return 0 if the entry point should proceed or 1 if it should exit immediately.
+# An empty PAUSE file requests a soft pause and allows the tick to proceed.
+# check_soft_pause reads the file again at each phase boundary to decide whether to stop.
 check_quick_guards() {
   local project_dir="$1"
   local lock_name="$2"
   local state_dir="${project_dir}/.autopilot"
 
-  # Guard 1: PAUSE file — check for hard vs soft pause.
+  # Guard 1 checks whether PAUSE requests a hard or soft pause.
   if [[ -f "${state_dir}/PAUSE" ]]; then
     local pause_content
     pause_content="$(_read_pause_content "$project_dir")"
@@ -185,7 +185,7 @@ bootstrap_and_lock() {
   # Initialize pipeline state directory if needed.
   init_pipeline "$project_dir"
 
-  # Acquire the lock; return 1 if another process holds it.
+  # Acquire the lock. Return 1 if another process holds it.
   if ! acquire_lock "$project_dir" "$lock_name"; then
     return 1
   fi
