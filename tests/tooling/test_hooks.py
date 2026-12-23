@@ -16,7 +16,7 @@ FACT_DOC = "Version <!-- fact:version -->{}<!-- /fact -->.\n"
 
 
 class PreCommitTest(GitRepoTestCase):
-    """pre-commit refuses commits on main and nothing else."""
+    """pre-commit refuses commits only on main."""
 
     def test_pre_commit_refuses_commit_on_main(self) -> None:
         (self.repo.clone / "new.txt").write_text("x\n")
@@ -54,14 +54,14 @@ class PreCommitTest(GitRepoTestCase):
 
 
 class PreCommitDocFactsTest(GitRepoTestCase):
-    """pre-commit regenerates stale doc facts and never blocks on them.
+    """pre-commit regenerates stale doc facts without blocking the commit.
 
     The fixture has no .venv, so the hook runs scripts/doc_facts.py with python3 from PATH,
     as it does in this repo.
     """
 
     def _install_doc_facts(self) -> None:
-        """Commit doc_facts.py and its modules, a one-fact registry and a current doc."""
+        """Commit doc_facts.py and its modules, a registry with one fact and an up-to-date doc."""
         clone = self.repo.clone
         for name in ("doc_facts.py", "doc_facts_sources.py", "doc_common.py"):
             shutil.copy(SCRIPTS_DIR / name, clone / "scripts" / name)
@@ -142,7 +142,7 @@ class PrePushTest(GitRepoTestCase):
 
 
 class ReferenceTransactionTest(GitRepoTestCase):
-    """reference-transaction lets main move only to commits origin/main contains."""
+    """reference-transaction allows main to move only to commits that origin/main contains."""
 
     def test_refuses_non_fast_forward_move_of_main(self) -> None:
         self.repo.git("switch", "-q", "-c", "feat/rt")
@@ -184,7 +184,7 @@ class ReferenceTransactionTest(GitRepoTestCase):
 
 
 class HookSetupTest(GitRepoTestCase):
-    """The hooks skip silently on old branches, and NO_HOOKS bypasses them."""
+    """The hooks skip silently on old branches. NO_HOOKS bypasses them."""
 
     def test_hooks_skip_silently_when_guard_library_is_absent(self) -> None:
         self.repo.git("rm", "-q", "scripts/guard_main.sh")
@@ -193,7 +193,7 @@ class HookSetupTest(GitRepoTestCase):
         self.assertEqual(result.stderr.strip(), "")
 
     def test_hookless_commit_on_main_is_possible_for_fixture_setup(self) -> None:
-        """The NO_HOOKS override that other tests rely on bypasses the guard."""
+        """Other tests use NO_HOOKS to bypass the guard."""
         (self.repo.clone / "raw.txt").write_text("raw\n")
         self.repo.git("add", "raw.txt")
         result = self.repo.git(*NO_HOOKS, "commit", "-q", "-m", "bypass", check=False)
@@ -201,7 +201,7 @@ class HookSetupTest(GitRepoTestCase):
 
 
 class HookFilesTest(unittest.TestCase):
-    """The repo's hook files are executable, or git ignores them."""
+    """Git ignores the repo's hook files unless they are executable."""
 
     def test_hooks_are_executable_in_the_repo(self) -> None:
         for hook in ("pre-commit", "pre-merge-commit", "pre-push", "reference-transaction"):

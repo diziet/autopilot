@@ -9,7 +9,7 @@ from test_merge import MergeTestCase
 
 
 class MergeCleanupTest(MergeTestCase):
-    """A completed merge never discards later local work; cleanup fails open."""
+    """Cleanup after a completed merge never discards later local work. Cleanup fails open."""
 
     def test_cleanup_keeps_work_added_during_gate(self) -> None:
         for change in ("tracked", "untracked", "commit"):
