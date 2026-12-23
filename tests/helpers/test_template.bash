@@ -61,13 +61,13 @@ _unset_autopilot_vars
 _set_defaults
 _AUTOPILOT_CONFIG_LOADED=1
 
-# Save the clean PATH before any test modifications.
+# Save PATH before any test changes it.
 _ORIGINAL_PATH="$PATH"
 
-# Global template directory shared across all files in a single bats run.
+# All test files in a single Bats run share this template directory.
 _GLOBAL_TEMPLATE_DIR="${BATS_RUN_TMPDIR}/global_template"
 
-# Initial state JSON — must match init_pipeline() in lib/state.sh.
+# The initial state JSON must match the state that init_pipeline() sets in lib/state.sh.
 _TEMPLATE_STATE_JSON='{"status":"pending","current_task":1,"retry_count":0,"test_fix_retries":0}'
 
 # Copy using macOS clonefile (fast COW) with fallback to regular copy.
@@ -75,7 +75,7 @@ _fast_copy() {
   cp -rc "$1" "$2" 2>/dev/null || cp -r "$1" "$2"
 }
 
-# Creates or reuses a global template git repo with initial commit.
+# Creates or reuses a shared Git template repository with an initial commit.
 _create_test_template() {
   export _TEMPLATE_GIT_DIR="${_GLOBAL_TEMPLATE_DIR}/git"
   export _TEMPLATE_MOCK_DIR="${_GLOBAL_TEMPLATE_DIR}/mocks"
@@ -89,7 +89,7 @@ _create_test_template() {
     _build_global_template
     touch "${_GLOBAL_TEMPLATE_DIR}/.ready"
   else
-    # Another file is creating it — wait for the .ready marker (timeout after 5s).
+    # Another test file is building the template. Wait up to 5s for the .ready marker.
     local _wait_count=0
     while [[ ! -f "${_GLOBAL_TEMPLATE_DIR}/.ready" ]]; do
       sleep 0.01
@@ -107,7 +107,7 @@ _create_test_template() {
 
 }
 
-# Builds the global template (called once per bats run).
+# Builds the global template once per Bats run.
 _build_global_template() {
   mkdir -p "$_TEMPLATE_GIT_DIR"
   git -C "$_TEMPLATE_GIT_DIR" init -q -b main
@@ -119,7 +119,7 @@ _build_global_template() {
   git -C "$_TEMPLATE_GIT_DIR" remote add origin \
     "https://github.com/testowner/testrepo.git" 2>/dev/null || true
 
-  # Strip unnecessary .git files/dirs to minimize cp -r I/O per test.
+  # Remove unnecessary .git files and directories to reduce cp -r I/O per test.
   rm -rf "$_TEMPLATE_GIT_DIR/.git/hooks" \
          "$_TEMPLATE_GIT_DIR/.git/description" \
          "$_TEMPLATE_GIT_DIR/.git/info" \
@@ -129,12 +129,12 @@ _build_global_template() {
          "$_TEMPLATE_GIT_DIR/.git/objects/pack" \
          "$_TEMPLATE_GIT_DIR/.git/refs/tags"
 
-  # Pre-create .autopilot state directory.
+  # Create the .autopilot state directory in the template.
   mkdir -p "$_TEMPLATE_GIT_DIR/.autopilot/logs" \
            "$_TEMPLATE_GIT_DIR/.autopilot/locks"
   echo "$_TEMPLATE_STATE_JSON" > "$_TEMPLATE_GIT_DIR/.autopilot/state.json"
 
-  # Build a lightweight template without .git (for tests that don't need git).
+  # Build a smaller template without .git for tests that don't need Git.
   export _TEMPLATE_NOGIT_DIR="${_GLOBAL_TEMPLATE_DIR}/nogit"
   mkdir -p "$_TEMPLATE_NOGIT_DIR/.autopilot/logs" \
            "$_TEMPLATE_NOGIT_DIR/.autopilot/locks"
@@ -146,14 +146,14 @@ _build_global_template() {
   _create_template_mocks
 }
 
-# No-op cleanup — global template is cleaned by bats run cleanup.
+# This function does nothing because Bats removes the global template after the run.
 _cleanup_test_template() {
   :
 }
 
-# Shared environment setup for all init modes: creates mock bin dir
-# and prepends mocks to PATH. AUTOPILOT defaults are inherited from
-# file scope (set once during load, forked into each test subprocess).
+# All init modes create a directory for mock commands and prepend the mock
+# directories to PATH. Each test subprocess inherits the AUTOPILOT defaults
+# set once at file scope when Bats loads the file.
 _init_test_env() {
   TEST_MOCK_BIN="$BATS_TEST_TMPDIR/mocks"
   mkdir "$TEST_MOCK_BIN"
@@ -162,7 +162,7 @@ _init_test_env() {
   export PATH="${TEST_MOCK_BIN}:${_TEMPLATE_MOCK_DIR}:${PATH}"
 }
 
-# Copies src_dir to per-test directory and sets up test environment.
+# Copies src_dir to the test's project directory and sets up the test environment.
 _init_test_from_template_base() {
   local src_dir="$1"
   TEST_PROJECT_DIR="$BATS_TEST_TMPDIR/project"
@@ -175,12 +175,12 @@ _init_test_from_template_base() {
 # Includes a default get_repo_slug mock; override per-test if needed.
 _init_test_from_template_nogit() {
   _init_test_from_template_base "$_TEMPLATE_NOGIT_DIR"
-  # Default mock for get_repo_slug (avoids needing .git/ directory).
+  # The default get_repo_slug mock works without a .git/ directory.
   get_repo_slug() { echo "testowner/testrepo"; }
   export -f get_repo_slug
 }
 
-# Copies template git repo to per-test directory.
+# Copies the Git template repository to the test's project directory.
 _init_test_from_template() {
   _init_test_from_template_base "$_TEMPLATE_GIT_DIR"
 }
@@ -192,13 +192,13 @@ _init_test_from_template() {
 _init_test_readonly() {
   TEST_PROJECT_DIR="$_TEMPLATE_NOGIT_DIR"
   _init_test_env
-  # Default mock for get_repo_slug (avoids needing .git/ directory).
+  # The default get_repo_slug mock works without a .git/ directory.
   get_repo_slug() { echo "testowner/testrepo"; }
   export -f get_repo_slug
 }
 
-# Adds a .git directory to an existing nogit test dir (copies from git template).
-# Call after _init_test_from_template_nogit for tests that need git operations.
+# Copies .git from the Git template to an existing nogit test directory.
+# Call this after _init_test_from_template_nogit if the test needs Git operations.
 _add_git_to_test_dir() {
   _fast_copy "$_TEMPLATE_GIT_DIR/.git" "$TEST_PROJECT_DIR/.git"
 }
@@ -241,7 +241,7 @@ echo '{"result":"NO_ISSUES_FOUND","session_id":"sess-123"}'
 MOCK
   chmod +x "${_TEMPLATE_MOCK_DIR}/claude"
 
-  # Mock timeout: drop the time limit and run the command directly.
+  # The timeout mock ignores the time limit and runs the command directly.
   cat > "${_TEMPLATE_MOCK_DIR}/timeout" << 'MOCK'
 #!/usr/bin/env bash
 shift  # skip timeout value
