@@ -34,11 +34,11 @@ readonly REVIEW_ERROR=2
 
 # --- Cron Mode ---
 
-# Run a cron review cycle: detect pr_open state, run reviewers, post comments.
+# In cron mode, run reviewers and post comments only when the pipeline is in pr_open.
 _run_cron_review() {
   local project_dir="$1"
 
-  # Only act when the pipeline is in pr_open state.
+  # Run the review only when the pipeline is in the pr_open state.
   local status
   status="$(read_state "$project_dir" "status")"
   if [[ "$status" != "pr_open" ]]; then
@@ -47,7 +47,7 @@ _run_cron_review() {
     return "$REVIEW_SKIP"
   fi
 
-  # Skip this tick while the reviewer is in its failure cooldown.
+  # Skip this tick if the reviewer is still in cooldown after a failure.
   if _is_reviewer_paused "$project_dir"; then
     return "$REVIEW_ERROR"
   fi
@@ -61,7 +61,7 @@ _run_cron_review() {
     return "$REVIEW_ERROR"
   fi
 
-  # Auth pre-check with fallback before spawning reviewer agents.
+  # Check authentication and try the fallback if needed before starting reviewer agents.
   if ! _check_reviewer_auth "$project_dir"; then
     _track_reviewer_failure "$project_dir"
     return "$REVIEW_ERROR"
@@ -85,19 +85,19 @@ _run_cron_review() {
 
 # --- Standalone Mode ---
 
-# Run an ad-hoc review of a specific PR by number.
+# Run an ad hoc review of a PR by number.
 _run_standalone_review() {
   local project_dir="$1"
   local pr_number="$2"
 
-  # Validate PR number is numeric.
+  # Check that the PR number contains only digits.
   if [[ ! "$pr_number" =~ ^[0-9]+$ ]]; then
     log_msg "$project_dir" "ERROR" \
       "Standalone review: invalid PR number '${pr_number}'"
     return "$REVIEW_ERROR"
   fi
 
-  # Auth pre-check with fallback before spawning reviewer agents.
+  # Check authentication and try the fallback if needed before starting reviewer agents.
   if ! _check_reviewer_auth "$project_dir"; then
     return "$REVIEW_ERROR"
   fi
@@ -123,7 +123,7 @@ _execute_review_cycle() {
   diff_file="$(fetch_pr_diff "$project_dir" "$pr_number")" || exit_code=$?
 
   if [[ "$exit_code" -eq 3 ]]; then
-    # Oversized diff — run diff-reduction reviewer only.
+    # If the diff is oversized, run only the diff-reduction reviewer.
     log_msg "$project_dir" "INFO" \
       "Review: diff oversized for PR #${pr_number} — running diff-reduction reviewer"
     _run_diff_reduction_review "$project_dir" "$pr_number" "$diff_file" "$mode"
@@ -144,9 +144,9 @@ _execute_review_cycle() {
     head_sha="unknown"
   fi
 
-  # Give the reviewers the task description, except in standalone mode: there,
-  # current_task may not match the PR under review, and the reviewers would get
-  # the wrong task.
+  # Give reviewers the task description except in standalone mode.
+  # In standalone mode, current_task may refer to a different PR,
+  # so reviewers could receive the wrong task description.
   local task_description=""
   local task_number
   task_number="$(read_state "$project_dir" "current_task")" || true
@@ -183,10 +183,10 @@ _execute_review_cycle() {
     return "$REVIEW_ERROR"
   }
 
-  # Run Codex review if configured (separate from Claude persona reviews).
+  # If configured, run the Codex review separately from the Claude persona reviews.
   _run_codex_if_configured "$project_dir" "$pr_number" "$diff_file" "$head_sha"
 
-  # Transition state: cron mode moves to reviewed, standalone does nothing.
+  # Cron mode changes the state to reviewed. Standalone mode leaves it unchanged.
   _transition_after_review "$project_dir" "$mode"
 
   # Clean up temp files.
@@ -220,10 +220,10 @@ _transition_on_error() {
   local project_dir="$1"
   local mode="$2"
 
-  # Standalone mode doesn't touch pipeline state.
+  # Standalone mode leaves the pipeline state unchanged.
   [[ "$mode" != "cron" ]] && return 0
 
-  # Stay in pr_open; the next tick retries.
+  # Leave the pipeline in pr_open so cron retries the review on the next tick.
   log_msg "$project_dir" "DEBUG" \
     "Review error: staying in pr_open for retry"
 }
@@ -248,7 +248,7 @@ _get_pr_head_sha() {
 
 # --- Reviewer Auth Pre-Check ---
 
-# Check reviewer Claude auth with fallback. Sets AUTOPILOT_REVIEWER_CONFIG_DIR.
+# Check Claude authentication for the reviewer and try the fallback if needed. Set AUTOPILOT_REVIEWER_CONFIG_DIR.
 _check_reviewer_auth() {
   local project_dir="$1"
   local config_dir="${AUTOPILOT_REVIEWER_CONFIG_DIR:-}"
@@ -263,7 +263,7 @@ _check_reviewer_auth() {
   resolved_dir="$(resolve_config_dir_with_fallback \
     "$config_dir" "reviewer" "$project_dir")" || return 1
 
-  # Update config dir if fallback was used.
+  # If the fallback was used, set the config directory to the fallback directory.
   AUTOPILOT_REVIEWER_CONFIG_DIR="$resolved_dir"
   return 0
 }
@@ -273,7 +273,7 @@ _check_reviewer_auth() {
 # Number of Phase 1 retry steps (15s, 30s, 60s, 120s, 240s).
 readonly _REVIEWER_PHASE1_COUNT=5
 
-# Check if reviewer is in cooldown and should skip this tick.
+# Check whether the reviewer should skip this tick because it is in cooldown.
 _is_reviewer_paused() {
   local project_dir="$1"
 
@@ -305,13 +305,13 @@ _compute_reviewer_cooldown() {
   fi
 }
 
-# Track a reviewer failure: increment retry count and set cooldown.
+# After a reviewer failure, increment the retry count and set the cooldown.
 _track_reviewer_failure() {
   local project_dir="$1"
   local retry_count
   retry_count="$(get_reviewer_retries "$project_dir")"
 
-  # Log CRITICAL at Phase 1 → Phase 2 boundary.
+  # Log CRITICAL when retries move from Phase 1 to Phase 2.
   if [[ "$retry_count" -eq "$_REVIEWER_PHASE1_COUNT" ]]; then
     log_msg "$project_dir" "CRITICAL" \
       "Reviewer: Phase 1 retries exhausted after ${retry_count} failures — entering Phase 2 (slow retries)"
@@ -332,7 +332,7 @@ _track_reviewer_failure() {
 
 # --- Token Usage Recording ---
 
-# Record token usage for each reviewer persona from result directory.
+# Read each reviewer persona's token usage from the result directory and record it.
 _record_reviewer_usage() {
   local project_dir="$1"
   local result_dir="$2"

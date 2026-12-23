@@ -3,7 +3,7 @@
 # Detects merge conflicts before the merge with gh pr view, and rebases task
 # branches onto the target branch after squash merges.
 
-# Guard against double-sourcing.
+# Skip initialization if this file has already been sourced.
 [[ -n "${_AUTOPILOT_REBASE_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_REBASE_LOADED=1
 
@@ -81,14 +81,14 @@ rebase_task_branch() {
   local branch_name
   branch_name="$(build_branch_name "$task_number")"
 
-  # Resolve effective working directory (worktree path or project_dir).
+  # Determine whether to use the worktree path or project_dir as the working directory.
   local task_dir
   task_dir="$(resolve_task_dir "$project_dir" "$task_number")"
 
   log_msg "$project_dir" "INFO" \
     "Attempting rebase of ${branch_name} onto origin/${target}"
 
-  # Fetch latest target from remote.
+  # Fetch the latest version of the target branch from origin.
   local fetch_stderr
   fetch_stderr="$(timeout "$timeout_gh" \
     git -C "$project_dir" fetch origin "$target" 2>&1 1>/dev/null)" || {
@@ -97,7 +97,7 @@ rebase_task_branch() {
     return 1
   }
 
-  # Check out the task branch; in worktree mode it is already checked out.
+  # Check out the task branch. In worktree mode, the branch is already checked out.
   local checkout_stderr
   checkout_stderr="$(git -C "$task_dir" checkout "$branch_name" 2>&1 1>/dev/null)" || {
     log_msg "$project_dir" "ERROR" \
@@ -130,7 +130,7 @@ rebase_task_branch() {
 
 # --- Pre-Merge Conflict Resolution ---
 
-# Check for conflicts and attempt auto-rebase before merge.
+# Check for conflicts and try to rebase automatically before merging.
 resolve_pre_merge_conflicts() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -153,7 +153,7 @@ resolve_pre_merge_conflicts() {
       return 0
     fi
 
-    # Rebase failed — write hint for fixer.
+    # The rebase failed. Write a hint for the fixer.
     local hint="Auto-rebase of task ${task_number} branch failed."
     hint="${hint} The branch has conflicts with the target branch"
     hint="${hint} after a squash merge. Manual conflict resolution needed."
