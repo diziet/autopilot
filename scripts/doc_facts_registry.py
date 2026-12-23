@@ -40,7 +40,7 @@ def max_diff_kb(root: Path) -> int:
 
 
 def diff_sample_bytes(root: Path) -> str:
-    """Return how many diff bytes the oversized-diff sample keeps, with commas."""
+    """Return the number of bytes sampled from an oversized diff, with commas between groups of digits."""
     pattern = r'^\s+printf \'%s\' "\$raw_diff" \| head -c (\d+)\s*$'
     return f"{int(regex_group(root, REVIEWER, pattern)):,}"
 
