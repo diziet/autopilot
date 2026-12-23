@@ -78,7 +78,7 @@ make install
 ```
 
 The installer:
-- Checks that every required dependency is present, and prints an install hint for each missing one
+- Checks for all required dependencies and prints an installation hint for each missing dependency
 - Symlinks all `autopilot-*` binaries (`autopilot-dispatch`, `autopilot-review`, `autopilot-schedule`, `autopilot-status`, `autopilot-init`, `autopilot-doctor`, `autopilot-start`) into `~/.local/bin/`
 - Prints post-install instructions
 
@@ -109,7 +109,7 @@ This walkthrough sets up Autopilot on a sample project with 3 tasks.
 
 ### Option A: Interactive Setup with `autopilot-init`
 
-This is the fastest way to set up a project. Run `autopilot-init` from your project directory:
+For the fastest setup, run `autopilot-init` from your project directory:
 
 ```bash
 cd /path/to/your/project
@@ -119,15 +119,15 @@ autopilot-init
 `autopilot-init` runs these steps interactively:
 
 1. **Prerequisites** — checks that `claude`, `gh`, `jq`, `git`, and `timeout` are installed
-2. **Git repo** — initializes a git repo if needed; creates a GitHub remote if missing
+2. **Git repo** — initializes a Git repository if needed and creates a GitHub remote if none exists
 3. **GitHub auth** — verifies `gh auth status`
-4. **tasks.md** — scaffolds a sample task file with two example tasks
-5. **autopilot.conf** — generates config with `--dangerously-skip-permissions` and optional test command
+4. **tasks.md** — creates a sample task file with two example tasks
+5. **autopilot.conf** — generates a config file with `--dangerously-skip-permissions` and an optional test command
 6. **CLAUDE.md** — scaffolds a default `CLAUDE.md` from a template (skipped if one with more than 10 lines already exists)
 7. **.gitignore** — creates the file or appends the `.autopilot/` entry
 8. **Account detection** — identifies `~/.claude-account1` and `~/.claude-account2` if present
-9. **Scheduling** — installs launchd agents (macOS) or prints cron instructions (Linux)
-10. **PAUSE file** — creates `.autopilot/PAUSE` so the pipeline starts in a paused state
+9. **Scheduling** — installs launchd agents on macOS or prints cron instructions on Linux
+10. **PAUSE file** — creates `.autopilot/PAUSE` so the pipeline starts paused
 
 After init completes, edit `tasks.md` with your actual tasks, then validate and start:
 
@@ -136,7 +136,7 @@ autopilot-doctor              # Validate setup (non-interactive)
 autopilot-start               # Remove PAUSE file and begin
 ```
 
-To verify the pipeline works end-to-end before scheduling, run the dispatcher once manually and watch the log:
+Before scheduling the pipeline, run the dispatcher once manually and watch the log to verify that the pipeline works end to end:
 
 ```bash
 autopilot-dispatch /path/to/your/project
@@ -153,7 +153,7 @@ tail -f .autopilot/logs/pipeline.log
 cd /path/to/your/project
 ```
 
-Your project must be a git repository with a GitHub remote:
+Your project must be a Git repository with a GitHub remote:
 
 ```bash
 git remote -v
@@ -192,7 +192,7 @@ and integration tests.
 
 Guidelines for tasks:
 - **One task = one PR.** Keep each task focused and mergeable on its own.
-- **Build foundations first.** Earlier tasks should establish patterns that later tasks follow.
+- **Establish patterns early.** Later tasks should follow the patterns set by earlier tasks.
 - **Include acceptance criteria** when the definition of "done" isn't obvious.
 - **Keep tasks completable in ~45 minutes** (one agent session).
 
@@ -204,7 +204,7 @@ Copy the example config:
 cp ~/.autopilot/examples/autopilot.conf autopilot.conf
 ```
 
-For unattended operation (launchd or cron), you **must** enable permission skipping:
+To run Autopilot unattended with launchd or cron, you **must** enable permission skipping:
 
 ```bash
 # In autopilot.conf, uncomment and set:
@@ -250,7 +250,7 @@ Fix any reported issues before proceeding.
 
 #### 6. Start the Pipeline
 
-Use `autopilot-start` to validate and start in one step:
+Use `autopilot-start` to validate the setup and start the pipeline in one step:
 
 ```bash
 autopilot-start /path/to/your/project
@@ -308,7 +308,7 @@ autopilot-schedule --uninstall /path/to/your/project
 
 #### Claude Binary Location
 
-launchd agents do **not** inherit your shell `PATH` from `~/.zshrc` or `~/.bashrc`. If `claude` is installed in a non-standard location (e.g., `~/.local/bin/claude` or a Homebrew prefix), launchd cannot find it, and the job exits with code 127 ("command not found").
+launchd agents do **not** inherit your shell `PATH` from `~/.zshrc` or `~/.bashrc`. If you install `claude` in a non-standard location such as `~/.local/bin/claude` or a Homebrew prefix, launchd cannot find it. The job exits with code 127 ("command not found").
 
 **Solution A: Re-run `autopilot-schedule` (recommended)**
 
@@ -344,13 +344,13 @@ which claude
 >
 > Use launchd (Option A) instead. Cron is documented here for Linux and other systems without launchd.
 
-If you prefer cron, use 15-second ticks with sleep offsets:
+If you prefer cron, use sleep offsets to run a tick every 15 seconds.
 
 ```bash
 crontab -e
 ```
 
-Add these lines (replace `/path/to/your/project` with your actual path):
+Add these lines and replace `/path/to/your/project` with your project path.
 
 ```crontab
 PATH=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
@@ -366,7 +366,7 @@ PATH=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
 * * * * * sleep 45 && autopilot-review /path/to/your/project
 ```
 
-The scheduled jobs now work through your task list.
+The scheduled jobs now process your task list.
 
 ## Pausing and Resuming
 
@@ -382,14 +382,14 @@ echo "reason" > /path/to/your/project/.autopilot/PAUSE
 touch /path/to/your/project/.autopilot/PAUSE
 ```
 
-- **Hard pause** (non-empty file): Both the dispatcher and reviewer exit immediately on the next tick.
-- **Soft pause** (empty file): The current phase (e.g., a coder run) finishes, and the pipeline stops before it starts the next phase.
+- **Hard pause** — If the file is non-empty, the dispatcher and reviewer both exit immediately on the next tick.
+- **Soft pause** — If the file is empty, the current phase (e.g., a coder run) finishes. The pipeline stops before the next phase starts.
 
-You do not need to edit the schedule: each tick checks the PAUSE file before it does any work.
+You do not need to edit the schedule. Each tick checks the PAUSE file before doing any work.
 
 ### Resume the Pipeline
 
-Use `autopilot-start` to validate setup and resume:
+Use `autopilot-start` to validate your setup and resume the pipeline.
 
 ```bash
 autopilot-start /path/to/your/project
@@ -401,7 +401,7 @@ Or remove the PAUSE file by hand; the pipeline continues from where it stopped:
 rm /path/to/your/project/.autopilot/PAUSE
 ```
 
-The next tick reads the saved state and continues from it.
+On the next tick, the pipeline reads the saved state and resumes where it stopped.
 
 ### Check Current State
 
@@ -426,7 +426,7 @@ After `autopilot doctor` passes, run the **live test** to check the whole pipeli
 autopilot live-test run
 ```
 
-This creates a throwaway Python project with 6 trivial tasks and runs the full Autopilot pipeline (dispatch, review, fix, merge) on it with Claude Haiku. It checks that:
+The live test creates a temporary Python project with 6 simple tasks. It runs the full Autopilot pipeline (dispatch, review, fix, merge) on that project with Claude Haiku. The test checks that:
 
 - Claude Code can implement tasks and create PRs
 - Reviewers run and post comments
@@ -450,7 +450,7 @@ Check results at any time:
 autopilot live-test status
 ```
 
-The last result also appears in `autopilot doctor` and `autopilot-status` output.
+`autopilot doctor` and `autopilot-status` also show the most recent result.
 
 ## Troubleshooting
 
@@ -479,7 +479,7 @@ Add its directory to the `PATH=` line in your crontab.
 
 ### "CRITICAL: Non-interactive without --dangerously-skip-permissions"
 
-**Cause:** The dispatcher detected that it is running from cron (no TTY), and `AUTOPILOT_CLAUDE_FLAGS` does not include `--dangerously-skip-permissions`.
+**Cause:** The dispatcher detected that it is running from cron without a TTY. `AUTOPILOT_CLAUDE_FLAGS` does not include `--dangerously-skip-permissions`.
 
 **Fix:** Add to your `autopilot.conf`:
 ```bash
@@ -490,7 +490,7 @@ Unattended runs require this flag. Without it, Claude hangs while it waits for i
 
 ### Pipeline Appears Stuck
 
-**Symptoms:** No state changes for a long time, no new log entries.
+**Symptoms:** The pipeline state has not changed for a long time, and no new log entries appear.
 
 **Check for stale locks:**
 ```bash
@@ -499,16 +499,16 @@ cat /path/to/your/project/.autopilot/locks/pipeline.lock
 # Shows the PID of the process holding the lock
 ```
 
-If the process is dead, remove the lock:
+If the process has exited, remove the lock.
 ```bash
 rm /path/to/your/project/.autopilot/locks/pipeline.lock
 ```
 
-Autopilot removes stale locks itself. A lock is stale if the owning process is dead or the lock file is older than `AUTOPILOT_STALE_LOCK_MINUTES`. By default, that threshold is the longest agent timeout plus 5 minutes (typically ~50 minutes). An explicit value in the config overrides it.
+Autopilot removes stale locks automatically. A lock is stale if the process that owns it has exited or the lock file is older than `AUTOPILOT_STALE_LOCK_MINUTES`. The default threshold is the longest agent timeout plus 5 minutes (typically ~50 minutes). You can override the threshold in the config.
 
 ### Task Keeps Retrying
 
-**Symptoms:** The same task has been retried multiple times.
+**Symptoms:** Autopilot has retried the same task multiple times.
 
 **Check the retry count:**
 ```bash
@@ -545,13 +545,13 @@ log show --predicate 'process == "cron"' --last 1h  # Check cron logs (macOS)
 ```
 
 **Common issues:**
-- Missing `PATH` — launchd plists include PATH automatically; for cron, add a `PATH=` line
-- Wrong project path — use absolute paths, not `~` or `$HOME`
+- Missing `PATH` — launchd plists include PATH automatically. If you use cron, add a `PATH=` line.
+- Wrong project path — Use absolute paths. Do not use `~` or `$HOME`.
 - Permissions — make the entry point scripts executable (`chmod +x`)
 
 ### Tests Fail but Code Looks Correct
 
-**Check the test output in the PR comments.** Autopilot posts the last 80 lines of test output (configurable via `AUTOPILOT_TEST_OUTPUT_TAIL`) when tests fail.
+**Check the test output in the PR comments.** When tests fail, Autopilot posts the last 80 lines of test output by default. Set `AUTOPILOT_TEST_OUTPUT_TAIL` to change the number of lines.
 
 **Check if the test command is correct:**
 ```bash
@@ -578,13 +578,13 @@ AUTOPILOT_MAX_DIFF_BYTES=1000000
 
 ## Worktree Isolation
 
-By default (`AUTOPILOT_USE_WORKTREES=true`), each task runs in its own git worktree at `.autopilot/worktrees/task-N/`. This means:
+By default (`AUTOPILOT_USE_WORKTREES=true`), each task runs in its own Git worktree at `.autopilot/worktrees/task-N/`.
 
-- **Your working tree stays clean** — Autopilot never touches your checked-out branch
+- **Your working tree stays clean** because Autopilot never changes your checked-out branch.
 - **You can keep working** while the pipeline runs in the background
-- **Agent crashes can't leave your tree dirty** — each worktree is isolated
+- **Agent crashes cannot leave uncommitted changes in your working tree** because each task runs in an isolated worktree.
 
-After creating a worktree, Autopilot auto-detects and installs project dependencies. See [configuration.md — Worktree Dependency Installation](configuration.md#worktree-dependency-installation) for supported ecosystems. For projects with custom build steps, set `AUTOPILOT_WORKTREE_SETUP_CMD`:
+After creating a worktree, Autopilot detects and installs project dependencies. See [configuration.md — Worktree Dependency Installation](configuration.md#worktree-dependency-installation) for supported ecosystems. If your project requires custom build steps, set `AUTOPILOT_WORKTREE_SETUP_CMD`.
 
 ```bash
 # In autopilot.conf
@@ -633,14 +633,14 @@ When Autopilot spawns a Claude agent, it sets the `CLAUDE_CONFIG_DIR` environmen
 mkdir -p ~/.claude-account1 ~/.claude-account2
 ```
 
-2. **Initialize each account** by running Claude once with each config directory:
+2. **Initialize each account** by running Claude once with that account's config directory.
 
 ```bash
 CLAUDE_CONFIG_DIR=~/.claude-account1 claude --version
 CLAUDE_CONFIG_DIR=~/.claude-account2 claude --version
 ```
 
-3. **Authenticate** each account (if using different API keys):
+3. If you use different API keys, **authenticate** each account.
 
 ```bash
 CLAUDE_CONFIG_DIR=~/.claude-account1 claude
@@ -652,7 +652,7 @@ CLAUDE_CONFIG_DIR=~/.claude-account2 claude
 
 ### How `autopilot-schedule` Assigns Accounts
 
-The `autopilot-schedule` script assigns accounts to launchd agents. When you specify an account number, it checks whether `~/.claude-account{N}/` exists and, if so, adds `CLAUDE_CONFIG_DIR` to the generated plist's environment variables.
+The `autopilot-schedule` script assigns accounts to launchd agents. When you specify an account number, the script checks whether `~/.claude-account{N}/` exists. If the directory exists, the script adds `CLAUDE_CONFIG_DIR` to the generated plist's environment variables.
 
 **Single account for both roles (default):**
 
@@ -680,14 +680,14 @@ Each generated launchd plist sets a `CLAUDE_CONFIG_DIR` environment variable to 
 
 ### Config File Alternative
 
-Instead of the launchd account setting, or as well as it, you can set the account directories in `autopilot.conf`:
+You can set the account directories in `autopilot.conf` with or without the launchd account setting.
 
 ```bash
 AUTOPILOT_CODER_CONFIG_DIR="/Users/you/.claude-account1"
 AUTOPILOT_REVIEWER_CONFIG_DIR="/Users/you/.claude-account2"
 ```
 
-The code that spawns agents reads these variables however the pipeline was started (launchd, cron, or manual). See [Configuration Reference — Account Setup](configuration.md#account-setup) for details.
+Autopilot reads these variables when it starts agents, whether you start the pipeline with launchd, with cron, or by hand. See [Configuration Reference — Account Setup](configuration.md#account-setup) for details.
 
 ## Next Steps
 
