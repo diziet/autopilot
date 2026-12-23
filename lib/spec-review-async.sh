@@ -3,7 +3,7 @@
 # Runs run_spec_review in the background and tracks it with a PID file.
 # Sourced by lib/spec-review.sh, whose functions and constants it uses.
 
-# Guard against double-sourcing.
+# Prevent the script from being sourced twice.
 [[ -n "${_AUTOPILOT_SPEC_REVIEW_ASYNC_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_SPEC_REVIEW_ASYNC_LOADED=1
 
@@ -12,7 +12,7 @@ readonly _SPEC_REVIEW_STDERR_KEEP=5
 
 # --- PID File Paths ---
 
-# Path to the PID file for background spec review (contains "PID TASK_NUMBER").
+# The PID file for background spec review contains "PID TASK_NUMBER".
 _spec_review_pid_file() {
   local project_dir="${1:-.}"
   echo "${project_dir}/.autopilot/spec-review.pid"
@@ -70,14 +70,14 @@ run_spec_review_async() {
   # Remove the exit file left by the previous run.
   rm -f "$exit_file"
 
-  # Stderr log for the background subshell (captures errors that would otherwise be lost).
+  # Log stderr from the background subshell so errors are not lost.
   local stderr_log
   stderr_log="$(_spec_review_stderr_path "$project_dir" "$task_number")"
   mkdir -p "${project_dir}/.autopilot/logs"
 
-  # Run run_spec_review in a background subshell. set +e lets the next line
-  # record the exit code even when the review fails. Stderr goes to the log
-  # file, so a failure leaves a trace.
+  # Run run_spec_review in a background subshell. With set +e, the subshell
+  # records the exit code even if the review fails. The log file captures
+  # stderr for diagnosis.
   (
     set +e
     run_spec_review "$project_dir" "$task_number"
@@ -95,8 +95,8 @@ run_spec_review_async() {
 
 # --- Completion Check ---
 
-# Check if a background spec review has completed.
-# Returns 0 if completed (or no review running), 1 if still in progress.
+# Return 0 if the background spec review has finished or no review is running.
+# Return 1 if the review is still running.
 check_spec_review_completion() {
   local project_dir="${1:-.}"
   local pid_file
@@ -113,21 +113,21 @@ check_spec_review_completion() {
     return 0
   }
 
-  # Parse PID and optional task number from "PID [TASK_NUMBER]" format.
+  # Parse the PID and optional task number from "PID [TASK_NUMBER]".
   local bg_pid task_number=""
   bg_pid="${pid_content%% *}"
   if [[ "$pid_content" == *" "* ]]; then
     task_number="${pid_content#* }"
   fi
 
-  # Empty or non-numeric PID: remove the PID file.
+  # Remove the PID file if the PID is empty or non-numeric.
   if [[ -z "$bg_pid" || ! "$bg_pid" =~ ^[0-9]+$ ]]; then
     rm -f "$pid_file"
     return 0
   fi
 
-  # The task number becomes part of the stderr log path; reject a non-numeric
-  # value so the PID file cannot point the path outside the logs directory.
+  # The stderr log path includes the task number. Reject non-numeric task numbers
+  # so the PID file cannot specify a path outside the logs directory.
   if [[ -n "$task_number" && ! "$task_number" =~ ^[0-9]+$ ]]; then
     log_msg "$project_dir" "WARNING" \
       "Invalid task number in PID file: ${task_number} — falling back to generic stderr log"
@@ -141,7 +141,7 @@ check_spec_review_completion() {
     return 1
   fi
 
-  # Process finished — read exit code and clean up.
+  # The process has finished. Read the exit code and clean up.
   local exit_file
   exit_file="$(_spec_review_exit_file "$project_dir")"
   local exit_code="0"
@@ -164,10 +164,10 @@ check_spec_review_completion() {
     _log_file_tail "$project_dir" "$level" "$label" "$stderr_log"
   fi
 
-  # Remove legacy fallback stderr log (no task number in name).
+  # Remove the legacy fallback stderr log whose name has no task number.
   rm -f "$(_spec_review_stderr_path "$project_dir")"
 
-  # Remove old stderr logs, keeping the newest _SPEC_REVIEW_STDERR_KEEP.
+  # Keep the _SPEC_REVIEW_STDERR_KEEP newest stderr logs and remove the rest.
   _cleanup_old_stderr_logs "$project_dir"
 
   rm -f "$pid_file" "$exit_file"
@@ -176,7 +176,7 @@ check_spec_review_completion() {
 
 # --- Stderr Log Cleanup ---
 
-# Remove old spec-review stderr log files, keeping the newest _SPEC_REVIEW_STDERR_KEEP.
+# Keep the _SPEC_REVIEW_STDERR_KEEP newest spec-review stderr logs and remove the rest.
 _cleanup_old_stderr_logs() {
   local project_dir="${1:-.}"
   local logs_dir="${project_dir}/.autopilot/logs"
@@ -192,7 +192,7 @@ _cleanup_old_stderr_logs() {
   local count="${#files[@]}"
   [[ "$count" -le "$_SPEC_REVIEW_STDERR_KEEP" ]] && return 0
 
-  # Sort by modification time (newest first) and remove extras.
+  # Sort logs by modification time, newest first, and remove logs beyond the limit.
   local -a sorted=()
   while IFS= read -r f; do
     sorted+=("$f")
