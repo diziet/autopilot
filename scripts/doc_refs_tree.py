@@ -47,8 +47,8 @@ def path_candidate(token: str) -> str | None:
     token = LINE_SUFFIX.sub("", token.split("::", 1)[0])
     if any(mark in token for mark in ("...", "…", "://")):
         return None
-    # `../x` is relative to a directory the doc does not name: the doc's own
-    # directory in a link, the shell's working directory in a command.
+    # The doc does not name the base directory for `../x`. Links use the doc's
+    # directory. Commands use the shell's working directory.
     if token.startswith(("/", "~", "$", "-", "../", *NOT_PATH_PREFIXES)):
         return None
     token = PLACEHOLDER.sub("*", token).removeprefix("./")
@@ -62,14 +62,14 @@ def path_candidate(token: str) -> str | None:
 
 @dataclass(frozen=True)
 class TreeIndex:
-    """The repo's files and directories, and every component-aligned suffix of them."""
+    """The repo's files and directories and every path suffix that starts at a component boundary."""
 
     entries: frozenset[str]
     suffixes: dict[str, str]
 
     @classmethod
     def build(cls, root: Path) -> TreeIndex:
-        """Index tracked files plus untracked files git does not ignore."""
+        """Index tracked files and untracked files that Git does not ignore."""
         listed = git_lines(
             root, "ls-files", "--cached", "--others", "--exclude-standard"
         )
@@ -122,12 +122,12 @@ def ignore_probes(candidate: str, doc: str) -> list[str]:
 
 
 def _ignore_query(root: Path, probe: str) -> str:
-    """Return the probe, or the first symlink on its path, written without a slash.
+    """Return the probe unless its path includes a symlink. Return the first symlink without a trailing slash.
 
-    `git check-ignore` exits 128 for a path beyond a symbolic link, including the
-    symlink itself written as `link/`, and that fails the whole batch. Git never
-    tracks a path beyond a symlink, so such a path is ignored exactly when the
-    symlink is, and the symlink is asked instead.
+    `git check-ignore` exits 128 for a path beyond a symlink or for the symlink itself
+    written as `link/`. That exit code fails the whole batch. Git never tracks paths
+    beyond a symlink, so Git ignores those paths exactly when it ignores the symlink.
+    Check the symlink instead.
     """
     parts = probe.rstrip("/").split("/")
     for depth in range(1, len(parts) + 1):
@@ -138,11 +138,11 @@ def _ignore_query(root: Path, probe: str) -> str:
 
 
 def ignored_paths(root: Path, paths: list[str]) -> set[str]:
-    """Return the subset of `paths` that git ignores, in one `git check-ignore` call.
+    """Return the subset of `paths` that Git ignores with one call to `git check-ignore`.
 
-    A path beyond a symlink is asked about as the symlink (see `_ignore_query`).
-    Exit 1 means nothing matched. Any other failure returns an empty set, so the
-    check fails toward reporting a path rather than hiding it.
+    For paths beyond a symlink, check the symlink itself (see `_ignore_query`).
+    Exit 1 means nothing matched. On any other failure, return an empty set so the
+    check reports missing paths even if Git would ignore them.
     """
     if not paths:
         return set()

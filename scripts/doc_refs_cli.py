@@ -1,22 +1,22 @@
-"""The commands a repo defines and the flags they accept, for check_doc_refs.py.
+"""Identify the repo's commands and their flags for check_doc_refs.py.
 
-Python sources are read with `ast`; nothing is imported or run. A flag is defined
-when a string literal starting with `--` is a positional argument of an
-`add_argument` (argparse), `option` (click) or `Option` (Typer) call. click's
-`--x/--no-x` form defines both names. A subcommand is a function decorated with
-`.command()` or `.group()` (name from the argument, else the function name with
-`_` as `-`), a `.command(...)(func)` call, or an `add_parser`, `add_typer` or
-`add_command` call with a name. A program's flags are those defined in its entry
-file and every repo module it imports, directly or transitively. A shell script
-defines a flag in a `case` pattern (`--dry-run)`) or a test (`[ "$1" = "--x" ]`).
+The scanner reads Python sources with `ast` without importing or running them.
+It recognizes a flag when a string literal starting with `--` is a positional argument
+of an `add_argument` (argparse), `option` (click) or `Option` (Typer) call. click's
+`--x/--no-x` form defines both names. A function decorated with `.command()` or
+`.group()` defines a subcommand. The scanner uses the name argument if present.
+Otherwise it replaces `_` with `-` in the function name. It also recognizes
+`.command(...)(func)` and named `add_parser`, `add_typer` or `add_command` calls.
+A program's flags come from its entry file and all repo modules it imports directly or
+transitively. Shell flags appear in `case` patterns (`--dry-run)`) or tests (`[ "$1" = "--x" ]`).
 
-TODO: Typer and click also derive a flag from a parameter name when the option
-call names none (`verbose: bool = typer.Option(False)`). No repo in the 2026-09
-rollout relies on that, so it is not read.
+TODO: Typer and click derive a flag from a parameter name when the option call
+omits the flag name (`verbose: bool = typer.Option(False)`). The scanner skips these
+flags because no repo in the 2026-09 rollout relies on them.
 
-Local change in autopilot (2026-09-24), not in the llm-reliability-benchmark copy:
-`all_flags` also reads tracked files that have no extension and start with a
-bash, sh or zsh shebang, because autopilot's entry points in bin/ have no `.sh`.
+On 2026-09-24, autopilot added a change absent from the llm-reliability-benchmark copy.
+`all_flags` also reads tracked files that have no extension and start with a bash,
+sh or zsh shebang because autopilot's entry points in bin/ have no `.sh` extension.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ class Program:
 
 
 def _call_name(node: ast.expr) -> str:
-    """Return the called attribute or function name, or '' for other callees."""
+    """Return the called attribute or function name. Return '' for other callees."""
     if isinstance(node, ast.Attribute):
         return node.attr
     return node.id if isinstance(node, ast.Name) else ""
@@ -70,7 +70,7 @@ def _strings(nodes: list[ast.expr]) -> list[str]:
 
 
 def _command_name(call: ast.Call, fallback: str) -> str:
-    """Return a command's explicit name argument, or the fallback name dashed."""
+    """Return the explicit command name. If none is given, replace underscores in the fallback name with hyphens."""
     for keyword in call.keywords:
         if keyword.arg == "name" and isinstance(keyword.value, ast.Constant):
             return str(keyword.value.value)
@@ -79,7 +79,7 @@ def _command_name(call: ast.Call, fallback: str) -> str:
 
 
 def definitions(tree: ast.Module) -> tuple[set[str], set[str]]:
-    """Return the (flags, subcommands) one parsed module defines."""
+    """Return the flags and subcommands defined in the parsed module."""
     flags: set[str] = set()
     subcommands: set[str] = set()
     for node in ast.walk(tree):
@@ -119,7 +119,7 @@ def shell_flags(text: str) -> frozenset[str]:
 
 
 def is_extensionless_shell_script(root: Path, relative: str) -> bool:
-    """True for a file with no extension whose first line is a shell shebang."""
+    """Return True if the file has no extension and starts with a shell shebang."""
     if "." in relative.rsplit("/", 1)[-1]:
         return False
     try:
@@ -131,7 +131,7 @@ def is_extensionless_shell_script(root: Path, relative: str) -> bool:
 
 
 def is_test_path(relative: str) -> bool:
-    """True for test modules and anything under a tests/ or test/ directory."""
+    """Return True for test modules and paths under a tests/ or test/ directory."""
     parts = relative.split("/")
     name = parts[-1]
     return (
@@ -146,7 +146,7 @@ class ProgramIndex:
     """Lazily parses a repo's Python files and answers which program defines what."""
 
     def __init__(self, root: Path) -> None:
-        """Read console scripts from pyproject.toml; parse modules on demand."""
+        """Read console scripts from pyproject.toml and parse modules on demand."""
         self.root = root
         self._trees: dict[Path, ast.Module | None] = {}
         self._programs: dict[tuple[str, Path], Program] = {}
@@ -159,7 +159,7 @@ class ProgramIndex:
             self.console_scripts = {str(k): str(v) for k, v in scripts.items()}
 
     def _tree(self, path: Path) -> ast.Module | None:
-        """Parse a file once; None when it is not valid Python."""
+        """Parse each file once. Return None if the file is not valid Python."""
         if path not in self._trees:
             try:
                 self._trees[path] = ast.parse(path.read_text(encoding="utf-8"))
@@ -170,7 +170,7 @@ class ProgramIndex:
     def module_file(
         self, dotted: str, importer: Path | None = None, level: int = 0
     ) -> Path | None:
-        """Resolve an import to a repo file (root, src/ or the importer's directory)."""
+        """Resolve an import to a file in the repo root, src/ or the importer's directory."""
         parts = dotted.split(".") if dotted else []
         if level:
             if importer is None or level > len(importer.parents):
@@ -235,12 +235,12 @@ class ProgramIndex:
         return self._program(name, entry) if entry else None
 
     def module(self, dotted: str) -> Program | None:
-        """Return the program `python -m <dotted>` runs, or None outside the repo."""
+        """Return the program `python -m <dotted>` runs. Return None if the module is outside the repo."""
         entry = self.module_file(f"{dotted}.__main__") or self.module_file(dotted)
         return self._program(f"python -m {dotted}", entry) if entry else None
 
     def script(self, relative: str) -> Program:
-        """Return the program for a repo script: Python by AST, others by text."""
+        """Return the program for a repo script. Use the AST for Python and the text for other scripts."""
         path = self.root / relative
         if path.suffix == ".py":
             return self._program(relative, path)
@@ -248,7 +248,7 @@ class ProgramIndex:
         return Program(relative, shell_flags(text), frozenset())
 
     def subcommand_owner(self, word: str) -> Program | None:
-        """Return the only console script with 2+ subcommands that has `word` as one."""
+        """Return the sole console script with 2+ subcommands including `word`, or None if there is no unique match."""
         owners = [
             program
             for name in sorted(self.console_scripts)
@@ -259,7 +259,7 @@ class ProgramIndex:
         return owners[0] if len(owners) == 1 else None
 
     def all_flags(self) -> frozenset[str]:
-        """Every flag a non-test Python file or shell script in the repo defines."""
+        """Return all flags defined in the repo's non-test Python files or shell scripts."""
         if self._all_flags is None:
             flags = set(BUILTIN_FLAGS)
             listed = git_lines(self.root, "ls-files", "--", "*.py", "*.sh", "*.bash")
