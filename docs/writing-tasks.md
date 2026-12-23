@@ -28,7 +28,7 @@ testable commit. Autopilot processes the tasks in order, one task per PR.
 
 ## Writing the Objective
 
-The objective is the most important part of each task. It defines success.
+The objective is the most important part of each task. It states what the task must achieve.
 
 **Rules:**
 
@@ -44,8 +44,8 @@ The objective is the most important part of each task. It defines success.
 - One task, one concern. If the objective has two unrelated goals, split
   the task
 
-**Length target:** 3–8 sentences. If it's longer, the task scope is probably
-too big.
+**Length target:** 3–8 sentences. If the objective is longer, the task probably
+covers too much.
 
 ## Writing the Suggested Path
 
@@ -72,8 +72,8 @@ specifics. It is a recommendation, not a requirement.
   approach matters, say why
 - Optimization tasks should define success as a relative improvement ("reduce
   by 40%") or include a fallback ("under 60s, or document what prevents it").
-  An absolute target with no fallback uses up the retry budget when the
-  target is infeasible
+  If the agent cannot meet an absolute target and has no fallback, it
+  exhausts the retry budget
 - When writing tasks that add monitoring, logging, or background processes,
   include in the objective: "verify the feature produces visible output in at
   least one real scenario." A background job that exits cleanly but does
@@ -100,14 +100,14 @@ specifics. It is a recommendation, not a requirement.
 - "Use process group kill, not just PID kill, since the CLI spawns child
   processes" (non-obvious operational concern)
 
-**Length target:** 3–6 sentences. If it's a full paragraph of implementation
-steps, it's too detailed.
+**Length target:** 3–6 sentences. A full paragraph of implementation steps
+is too detailed.
 
 ## Writing Tests
 
-Tests validate the objective, not the suggested path. If the agent implements
-the objective differently than the suggested path describes, the tests should
-still pass.
+Tests should check whether the implementation meets the objective. They
+should still pass if the agent meets the objective without following the
+suggested path.
 
 **Rules:**
 
@@ -129,11 +129,11 @@ still pass.
 ## Task Ordering
 
 - Task N can use anything from Tasks 1..N-1
-- Earlier tasks build the foundation; later tasks build on it
+- Put tasks before the tasks that depend on them
 - The first 3–5 tasks should establish the core patterns that everything
   else follows. Supervise these tasks most closely, because the rest of the
   codebase follows their choices
-- Group related tasks together, but don't combine them into one task
+- Group related tasks together, but keep them separate
 
 ## Task Scope
 
@@ -143,25 +143,25 @@ window. Rules of thumb:
 - One service object or one controller or one configuration module per task
 - Extending an existing file (adding methods) is fine if the additions belong
   together
-- If a task description needs more than ~15 sentences across objective +
-  suggested path, it's probably too big
+- If the objective and suggested path together need more than ~15 sentences,
+  the task is probably too big
 - Prompt engineering tasks (writing agent prompts) are valid tasks, but unit
   tests for prompts only check structure. The real validation is running the
   prompts against actual PRs
 
 ## Common Mistakes
 
-**The over-specified task:** The suggested path is so detailed that it's
-effectively pseudocode. The agent implements it literally, including parts
-that don't make sense in context. The reviewers don't catch it because the
-code matches the description. Prevention: if you can predict the exact diff
-the agent will produce from your task description, it's too prescriptive.
+**The over-specified task:** If you can predict the exact diff from the
+task description, the suggested path is too prescriptive. When the suggested
+path amounts to pseudocode, the agent follows it literally, even where the
+steps make no sense in context. Reviewers miss the problem because the code
+matches the description.
 
-**The under-specified task:** The objective is vague ("set up the webhook
-controller") and the suggested path is empty. The agent makes choices you
-didn't expect. Prevention: always include the *why* in the objective, and
-mention non-obvious constraints. It's fine to be vague about *how* as long
-as you're precise about *what* and *why*.
+**The under-specified task:** A vague objective ("set up the webhook
+controller") and an empty suggested path leave the agent to make choices
+you didn't expect. Always explain *why* in the objective and mention
+non-obvious constraints. You can leave *how* open if you specify *what*
+and *why* precisely.
 
 **The implicit dependency:** Task 12 assumes task 8 implemented something a
 certain way, but the task description relies on that assumption without

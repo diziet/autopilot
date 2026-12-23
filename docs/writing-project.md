@@ -10,8 +10,8 @@ every task, alongside CLAUDE.md.
 
 - What the system does, in plain language (3–5 sentences)
 - Who uses it and how (the user-facing workflow)
-- The major components and how they relate to each other: a brief sketch of the
-  architecture, not a detailed design doc
+- A brief description of the major components and how they relate to each
+  other. Omit detailed design specifications.
 - Key constraints or invariants that affect every task (e.g., "the webhook
   endpoint must respond in under 200ms — all heavy work happens asynchronously")
 - The reasons behind design decisions, so the agent can decide an edge case
@@ -19,8 +19,8 @@ every task, alongside CLAUDE.md.
 
 ## What it should NOT contain
 
-- Tech stack choices (those go in CLAUDE.md as conventions)
-- Implementation details for specific components (those go in task descriptions)
+- Tech stack choices. Document these as conventions in CLAUDE.md.
+- Implementation details for specific components. Put these in task descriptions.
 - Configuration values, environment variables, or deployment specifics
 - Anything that duplicates CLAUDE.md
 
