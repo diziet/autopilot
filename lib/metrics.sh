@@ -4,7 +4,7 @@
 # test_fixing_sec, and token usage), logs TIMER lines for sub-steps, and
 # rewrites a CSV header in place when the schema changes.
 
-# Guard against double-sourcing.
+# Skip initialization if this script has already been sourced.
 [[ -n "${_AUTOPILOT_METRICS_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_METRICS_LOADED=1
 
@@ -37,7 +37,7 @@ _USAGE_FILE=""
 
 # --- CSV init with header auto-update ---
 
-# Create CSV or update header in place if schema changed.
+# Create the CSV file if it is missing. If the schema changed, update the header in place.
 _auto_update_header() {
   local csv_file="$1" expected_header="$2"
   if [[ ! -f "$csv_file" ]]; then
@@ -63,30 +63,30 @@ _init_csv() {
   echo "$path"
 }
 
-# Create metrics.csv if it is missing. Sets _METRICS_FILE.
+# Create metrics.csv if it is missing. Set _METRICS_FILE to its path.
 _init_metrics_file() {
   _METRICS_FILE="$(_init_csv "${1:-.}" "metrics.csv" "$_METRICS_HEADER")" || return "$METRICS_ERROR"
 }
 
-# Create phase_timing.csv if it is missing. Sets _PHASE_FILE.
+# Create phase_timing.csv if it is missing. Set _PHASE_FILE to its path.
 _init_phase_file() {
   _PHASE_FILE="$(_init_csv "${1:-.}" "phase_timing.csv" "$_PHASE_HEADER")" || return "$METRICS_ERROR"
 }
 
-# Create token_usage.csv if it is missing. Sets _USAGE_FILE.
+# Create token_usage.csv if it is missing. Set _USAGE_FILE to its path.
 _init_usage_file() {
   _USAGE_FILE="$(_init_csv "${1:-.}" "token_usage.csv" "$_USAGE_HEADER")" || return "$METRICS_ERROR"
 }
 
 # --- Validation helpers ---
 
-# Validate a value is a non-negative integer, default to 0.
+# Print the value if it is a non-negative integer. Otherwise, print 0.
 _validate_int() {
   local val="$1"
   if [[ "$val" =~ ^[0-9]+$ ]]; then echo "$val"; else echo "0"; fi
 }
 
-# Validate a decimal value (digits, dots, optional leading minus).
+# Accept digits with an optional leading minus and at most one decimal point. Require a final digit.
 _validate_decimal() {
   local val="$1"
   if [[ "$val" =~ ^-?[0-9]*\.?[0-9]+$ ]]; then echo "$val"; else echo "0"; fi
@@ -110,7 +110,7 @@ timer_log() {
 
 # --- ISO 8601 epoch helpers ---
 
-# Parse an ISO 8601 timestamp to epoch seconds (macOS + GNU compatible).
+# Convert an ISO 8601 timestamp to epoch seconds using macOS or GNU date.
 _parse_iso_epoch() {
   local ts="$1"
   if [[ -z "$ts" || "$ts" == "unknown" ]]; then return 1; fi
@@ -162,7 +162,7 @@ reset_phase_durations() {
 
 # --- Test suite duration accumulation ---
 
-# Add elapsed test seconds to cumulative test_suite_total_sec in state.
+# Add the test duration in seconds to test_suite_total_sec in state.
 accumulate_test_duration() {
   local project_dir="$1" elapsed_sec="$2"
   if [[ ! "$elapsed_sec" =~ ^[0-9]+$ ]] || [[ "$elapsed_sec" -eq 0 ]]; then return 0; fi
@@ -180,8 +180,8 @@ log_test_suite_metrics() {
     "METRICS: test_suite task ${task_number} — wall=${elapsed}s exit=${exit_code} tests_total=${total} tests_passed=${passed}"
 }
 
-# Read test gate duration file, accumulate in state, and log METRICS line.
-# The duration file is left in place; see the note in the function body.
+# Read the test gate duration from the file, add it to the total in state, and log a METRICS line.
+# Leave the duration file in place for the reason given in the function body.
 record_test_gate_metrics() {
   local project_dir="$1" task_dir="$2" task_number="$3" test_exit="$4"
   local duration_file="${task_dir}/.autopilot/test_gate_duration"
@@ -211,7 +211,7 @@ record_test_gate_metrics() {
     "$elapsed" "$test_exit" "$total" "$passed"
 }
 
-# Record a phase transition — accumulates time in old phase, resets entered_at.
+# Record a phase transition by adding the elapsed time to the old phase's total and resetting entered_at.
 record_phase_transition() {
   local project_dir="${1:-.}" old_phase="$2"
   local now
@@ -232,7 +232,7 @@ record_task_start() {
   log_msg "$project_dir" "INFO" "METRICS: recorded start time for task ${task_number}"
 }
 
-# Fetch PR stats, compute duration, append one CSV row. Best-effort.
+# Try to fetch PR stats, compute the task duration, and append one CSV row.
 record_task_complete() {
   local project_dir="${1:-.}" task_number="$2" pr_number="$3" repo="$4"
   local status="${5:-merged}"
@@ -292,14 +292,14 @@ get_pr_stats() {
 
 # --- Phase duration recording ---
 
-# Write per-phase timing to phase_timing.csv. Called at task completion.
+# Write each phase's duration to phase_timing.csv when the task finishes.
 record_phase_durations() {
   local project_dir="${1:-.}" task_number="$2" pr_number="$3"
   _init_phase_file "$project_dir" || return 0
   task_number="$(_validate_int "$task_number")"
   if grep -q "^${task_number}," "$_PHASE_FILE" 2>/dev/null; then return 0; fi
 
-  # Finalize: accumulate time in current phase before reading
+  # Add the time spent in the current phase before reading the phase durations.
   local current_status now
   current_status="$(read_state "$project_dir" "status")"
   now="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
@@ -371,8 +371,8 @@ _parse_agent_json() {
   cost="$(_validate_decimal "$cost")"
   visible_chars="$(_validate_int "$visible_chars")"
 
-  # Estimate visible output tokens, then derive reasoning as the remainder.
-  # Clamp 0 <= visible <= output so reasoning never goes negative.
+  # Estimate visible output tokens and subtract them from output to estimate reasoning.
+  # Clamp 0 <= visible <= output so reasoning cannot be negative.
   visible_tokens="$(awk -v c="$visible_chars" -v k="$_VISIBLE_TOKENS_PER_CHAR" \
     'BEGIN { printf "%d", (c * k) + 0.5 }')"
   visible_tokens="$(_validate_int "$visible_tokens")"
@@ -382,7 +382,7 @@ _parse_agent_json() {
   echo "${wall_ms}|${api_ms}|${turns}|${input_tokens}|${output_tokens}|${cache_read}|${cache_create}|${cost}|${reasoning_tokens}"
 }
 
-# Parse Claude JSON output and append token usage to CSV. Best-effort.
+# Try to parse Claude's JSON output and append token usage to the CSV.
 record_claude_usage() {
   local project_dir="${1:-.}" task_number="$2" phase="$3" json_file="$4"
   _init_usage_file "$project_dir" || return 0

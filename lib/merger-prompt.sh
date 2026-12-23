@@ -3,7 +3,7 @@
 # changed-file list, and build the merge review prompt from them.
 # Split from lib/merger.sh to keep files under 400 lines.
 
-# Guard against double-sourcing.
+# Skip initialization if this script has already been sourced.
 [[ -n "${_AUTOPILOT_MERGER_PROMPT_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_MERGER_PROMPT_LOADED=1
 
