@@ -4,7 +4,7 @@
 # the tests fail. Also checks that the fixer pushed, by comparing the remote
 # branch SHA before and after. If a gh api call fails, that check is skipped.
 
-# Guard against double-sourcing.
+# Skip this file if the shell has already sourced it.
 [[ -n "${_AUTOPILOT_POSTFIX_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_POSTFIX_LOADED=1
 
@@ -28,7 +28,7 @@ source "${BASH_SOURCE[0]%/*}/test-summary.sh"
 # shellcheck source=lib/metrics.sh
 source "${BASH_SOURCE[0]%/*}/metrics.sh"
 
-# Paths derived from this script's location (resolved at source time).
+# Resolve paths relative to this script when the shell sources it.
 _POSTFIX_LIB_DIR="${BASH_SOURCE[0]%/*}"
 _POSTFIX_PROMPTS_DIR="${_POSTFIX_LIB_DIR}/../prompts"
 _POSTFIX_TWOPHASE_PATH="${_POSTFIX_LIB_DIR}/twophase.sh"
@@ -41,7 +41,7 @@ export POSTFIX_PASS POSTFIX_FAIL POSTFIX_ERROR
 
 # --- Push Verification ---
 
-# Fetch the remote HEAD SHA for a branch. On failure, prints nothing and returns 0.
+# Fetch the branch's remote HEAD SHA. If the fetch fails, print nothing and return 0.
 fetch_remote_sha() {
   local project_dir="${1:-.}"
   local branch_name="$2"
@@ -65,7 +65,7 @@ fetch_remote_sha() {
   echo "$sha"
 }
 
-# Verify the fixer pushed new commits by comparing SHAs before/after.
+# Compare the remote SHAs before and after the fixer runs to verify that it pushed new commits.
 verify_fixer_push() {
   local project_dir="${1:-.}"
   local branch_name="$2"
@@ -140,7 +140,7 @@ ${trimmed_output}
 EOF
 }
 
-# Spawn a fix-tests agent to address test failures.
+# Start a fix-tests agent to fix failing tests.
 run_fix_tests() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -152,16 +152,16 @@ run_fix_tests() {
   local branch_name
   branch_name="$(build_branch_name "$task_number")"
 
-  # Resolve effective working directory (worktree path or project_dir).
+  # Use the worktree path or project_dir as the working directory.
   local work_dir
   work_dir="$(resolve_task_dir "$project_dir" "$task_number")"
 
-  # Build user prompt with test output.
+  # Include the test output in the user prompt.
   local user_prompt
   user_prompt="$(build_fix_tests_prompt "$task_number" \
     "$pr_number" "$test_output" "$branch_name")"
 
-  # Read system prompt from fix-tests.md.
+  # Read the system prompt from fix-tests.md.
   local system_prompt
   system_prompt="$(_read_prompt_file "${_POSTFIX_PROMPTS_DIR}/fix-tests.md" \
     "$project_dir")" || {
@@ -179,8 +179,8 @@ run_fix_tests() {
 
 # --- Post-Fix Verification ---
 
-# Run post-fix verification after the fixer finishes.
-# Checks that the fixer pushed, runs the tests, and spawns a fix-tests agent on failure.
+# After the fixer finishes, verify that it pushed new commits and run the tests.
+# If the tests fail, start a fix-tests agent.
 run_postfix_verification() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -190,27 +190,27 @@ run_postfix_verification() {
   local branch_name
   branch_name="$(build_branch_name "$task_number")"
 
-  # Resolve effective working directory (worktree path or project_dir).
+  # Use the worktree path or project_dir as the working directory.
   local task_dir
   task_dir="$(resolve_task_dir "$project_dir" "$task_number")"
 
-  # Step 1: Verify fixer pushed new commits.
+  # Step 1: Verify that the fixer pushed new commits.
   if ! verify_fixer_push "$project_dir" "$branch_name" "$sha_before"; then
     log_msg "$project_dir" "WARNING" \
       "Fixer did not push for task ${task_number} — proceeding with tests anyway"
   fi
 
-  # Step 2: Pull latest changes before running tests.
+  # Step 2: Pull the latest changes before running the tests.
   _pull_latest "$task_dir" "$branch_name"
 
   # In worktree mode (task_dir != project_dir), the background test gate wrote
-  # its output and duration to project_dir. Clear them, so the PR comment does
+  # its output and duration to project_dir. Clear both so the PR comment does
   # not show data from that earlier run.
   if [[ "$task_dir" != "$project_dir" ]]; then
     clear_test_gate_artifacts "$project_dir"
   fi
 
-  # Step 3: Run test gate.
+  # Step 3: Run the test gate.
   local test_exit=0
   local test_output
   test_output="$(_run_postfix_tests "$task_dir")" || test_exit=$?
@@ -247,7 +247,7 @@ run_postfix_verification() {
     return "$POSTFIX_FAIL"
   fi
 
-  # Step 5: Spawn fix-tests agent.
+  # Step 5: Start the fix-tests agent.
   increment_test_fix_retries "$project_dir"
   log_msg "$project_dir" "INFO" \
     "Spawning fix-tests agent (attempt $((retries + 1))/${max_retries})"
@@ -261,7 +261,7 @@ run_postfix_verification() {
       "Fix-tests agent exited with code ${fix_exit} for task ${task_number}"
   fi
 
-  # Step 6: Re-run tests after fix-tests agent.
+  # Step 6: Run the tests again after the fix-tests agent finishes.
   _pull_latest "$task_dir" "$branch_name"
   local retest_exit=0
   _run_postfix_tests "$task_dir" >/dev/null 2>&1 || retest_exit=$?
@@ -302,14 +302,14 @@ _pull_latest() {
   }
 }
 
-# Run tests and capture output. Returns testgate exit code. Echoes output.
+# Run the tests, capture and print their output, and return the testgate exit code.
 _run_postfix_tests() {
   local project_dir="${1:-.}"
 
-  # Clear stale output log so PR comments always reflect the current run.
+  # Clear the previous output log so PR comments show only the current run.
   clear_test_gate_artifacts "$project_dir"
 
-  # Clear any stale SHA verification flag before running.
+  # Clear any stale SHA verification flag before running the tests.
   clear_hook_sha_flag "$project_dir"
 
   # Resolve the test command (checks SHA flag, detects framework, validates).
@@ -326,7 +326,7 @@ _run_postfix_tests() {
   local start_epoch
   start_epoch="$(date +%s)"
 
-  # Use two-phase runner for auto-detected bats (not custom AUTOPILOT_TEST_CMD).
+  # Use the two-phase runner only when bats is detected automatically and AUTOPILOT_TEST_CMD is empty or unset.
   local output exit_code=0
   if [[ -z "${AUTOPILOT_TEST_CMD:-}" ]] && _is_bats_test_cmd "$test_cmd"; then
     local twophase_script="${_POSTFIX_TWOPHASE_PATH:-${BASH_SOURCE[0]%/*}/twophase.sh}"
@@ -341,7 +341,7 @@ _run_postfix_tests() {
       "$twophase_script" "$project_dir" 2>&1)" || exit_code=$?
     # Preserve raw exit for timeout detection before remapping.
     local raw_exit="$exit_code"
-    # Map the raw bats exit code to a testgate code; log a timeout (124) separately.
+    # Map the raw bats exit code to a testgate code. Log timeouts (124) separately.
     if [[ "$exit_code" -eq 124 ]]; then
       log_msg "$project_dir" "WARNING" \
         "Postfix bats tests timed out after ${timeout_seconds}s"
@@ -354,12 +354,12 @@ _run_postfix_tests() {
     local raw_exit="$exit_code"
   fi
 
-  # Persist elapsed time and write output log for PR comments.
+  # Save the elapsed time and write the output log for PR comments.
   local elapsed
   elapsed="$(persist_test_gate_duration "$project_dir" "$start_epoch")"
   write_test_gate_output "$project_dir" "$output"
 
-  # Log TIMER + TEST_GATE summary (uses raw_exit for timeout detection).
+  # Log the TIMER and TEST_GATE summary. Use raw_exit to detect timeouts.
   log_test_timing_and_summary "$project_dir" "post-fix tests" \
     "$raw_exit" "$timeout_seconds" "$output" "$elapsed" "$test_cmd"
 
