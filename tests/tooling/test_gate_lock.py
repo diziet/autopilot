@@ -1,4 +1,4 @@
-"""scripts/gate_lock.py: exit-code pass-through, queueing, nesting, fail-closed."""
+"""Test how scripts/gate_lock.py preserves exit codes, queues gates, handles nesting and fails closed."""
 
 from __future__ import annotations
 
@@ -21,10 +21,10 @@ def _env(lock: Path) -> dict[str, str]:
 
 
 def _start_holder(env: dict[str, str]) -> subprocess.Popen[str]:
-    """Start a process that holds the lock and return once it really holds it.
+    """Start a process and return once it has acquired the lock.
 
-    The wrapped command runs only after gate_lock.py acquired the flock, so its 'held' line is
-    the handshake. Without it, a waiter started at the same time can take the lock first.
+    gate_lock.py acquires the flock before running the wrapped command, so the command's 'held'
+    line confirms acquisition. Without that signal, a concurrent waiter could acquire the lock first.
     """
     holder = subprocess.Popen(
         [sys.executable, GATE_LOCK, "--", sys.executable, "-c", HOLD_UNTIL_STDIN],
@@ -49,7 +49,7 @@ def _release(holder: subprocess.Popen[str]) -> int:
 
 
 class GateLockTest(TempDirTestCase):
-    """The lock serializes gates and never changes the wrapped command's result."""
+    """The lock serializes gates and preserves the wrapped command's exit code."""
 
     def test_wrapped_exit_code_passes_through(self) -> None:
         result = subprocess.run(
