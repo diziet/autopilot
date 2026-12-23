@@ -7,15 +7,15 @@
 [[ -n "${_AUTOPILOT_DETECT_LOADED:-}" ]] && return 0
 readonly _AUTOPILOT_DETECT_LOADED=1
 
-# Security allowlist: the allowed first words of an auto-detected test command.
+# The first word of an auto-detected test command must be on this security allowlist.
 readonly _TESTGATE_ALLOWLIST="pytest npm bats make cargo go bundle ./gradlew mvn"
 
-# Security allowlist: the allowed first words of an auto-detected lint command.
+# The first word of an auto-detected lint command must be on this security allowlist.
 readonly _LINT_ALLOWLIST="ruff flake8 npx cargo golangci-lint bundle make"
 
 # --- Test Framework Detection ---
 
-# Detect the test command for a project. Uses AUTOPILOT_TEST_CMD if set.
+# Use AUTOPILOT_TEST_CMD if set. Otherwise, detect the project's test command.
 detect_test_cmd() {
   local project_dir="${1:-.}"
   local custom_cmd="${AUTOPILOT_TEST_CMD:-}"
@@ -26,9 +26,9 @@ detect_test_cmd() {
   _auto_detect_test_cmd "$project_dir"
 }
 
-# Auto-detect test framework in priority order.
-# Auto-detected pytest runs with -p no:cov, because the coverage plugin slows
-# pipeline runs.
+# Check for test frameworks in priority order.
+# If detection selects pytest, use -p no:cov to disable the coverage plugin.
+# The plugin slows pipeline runs.
 _auto_detect_test_cmd() {
   local project_dir="${1:-.}"
   if _has_pytest "$project_dir"; then echo "pytest -p no:cov"; return 0; fi
@@ -58,7 +58,7 @@ _is_allowed_cmd() {
 
 # --- Project Type Detectors ---
 
-# Check if project uses pytest.
+# Check whether the project uses pytest.
 _has_pytest() {
   local d="$1"
   if [[ -f "${d}/conftest.py" ]] || [[ -f "${d}/tests/conftest.py" ]]; then return 0; fi
@@ -69,7 +69,7 @@ _has_pytest() {
   return 1
 }
 
-# Check if project has npm test script.
+# Check whether the project has an npm test script.
 _has_npm_test() {
   local d="$1"
   [[ -f "${d}/package.json" ]] || return 1
@@ -78,7 +78,7 @@ _has_npm_test() {
   [[ -n "$script" ]]
 }
 
-# Check if project has bats test files.
+# Check whether the project has bats test files.
 _has_bats() {
   local d="$1"
   local found
@@ -86,43 +86,43 @@ _has_bats() {
   [[ -n "$found" ]]
 }
 
-# Check if project uses Cargo (Rust).
+# Check whether the project uses Cargo (Rust).
 _has_cargo() {
   local d="$1"
   [[ -f "${d}/Cargo.toml" ]]
 }
 
-# Check if project uses Go modules.
+# Check whether the project uses Go modules.
 _has_go_mod() {
   local d="$1"
   [[ -f "${d}/go.mod" ]]
 }
 
-# Check if project uses RSpec (Ruby).
+# Check whether the project uses RSpec (Ruby).
 _has_rspec() {
   local d="$1"
   [[ -f "${d}/Gemfile" ]] && [[ -d "${d}/spec" ]]
 }
 
-# Check if project uses Rake test (Ruby).
+# Check whether the project uses Rake test (Ruby).
 _has_rake_test() {
   local d="$1"
   [[ -f "${d}/Rakefile" ]]
 }
 
-# Check if project uses Gradle wrapper (Java).
+# Check whether the project uses the Gradle wrapper (Java).
 _has_gradlew() {
   local d="$1"
   [[ -f "${d}/gradlew" ]]
 }
 
-# Check if project uses Maven (Java).
+# Check whether the project uses Maven (Java).
 _has_maven() {
   local d="$1"
   [[ -f "${d}/pom.xml" ]]
 }
 
-# Check if project has Makefile with test target.
+# Check whether the project's Makefile has a test target.
 _has_make_test() {
   local d="$1"
   [[ -f "${d}/Makefile" ]] && grep -q '^test:' "${d}/Makefile" 2>/dev/null
@@ -130,7 +130,7 @@ _has_make_test() {
 
 # --- Lint Framework Detection ---
 
-# Auto-detect lint tool for the project.
+# Auto-detect the project's lint tool.
 _detect_lint_cmd() {
   local d="${1:-.}"
   if _has_ruff_config "$d"; then echo "ruff check ."; return 0; fi
@@ -157,14 +157,14 @@ _is_allowed_lint_cmd() {
 
 # --- Lint Tool Detectors ---
 
-# Check if project uses ruff (Python).
+# Check whether the project uses ruff (Python).
 _has_ruff_config() {
   local d="$1"
   [[ -f "${d}/ruff.toml" ]] && return 0
   [[ -f "${d}/pyproject.toml" ]] && grep -q '\[tool\.ruff\]' "${d}/pyproject.toml" 2>/dev/null
 }
 
-# Check if project uses flake8 (Python).
+# Check whether the project uses flake8 (Python).
 _has_flake8_config() {
   local d="$1"
   [[ -f "${d}/.flake8" ]] && return 0
@@ -184,13 +184,13 @@ _has_eslint_config() {
   return 1
 }
 
-# Check if project uses golangci-lint (Go).
+# Check whether the project uses golangci-lint (Go).
 _has_golangci_lint() {
   local d="$1"
   [[ -f "${d}/.golangci.yml" ]]
 }
 
-# Check if project uses RuboCop (Ruby).
+# Check whether the project uses RuboCop (Ruby).
 _has_rubocop() {
   local d="$1"
   [[ -f "${d}/.rubocop.yml" ]]

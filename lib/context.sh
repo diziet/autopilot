@@ -105,7 +105,7 @@ _append_summary() {
 
   mkdir -p "${summary_file%/*}"
 
-  # Acquire lock to prevent concurrent appends from interleaving.
+  # Try to acquire the lock to prevent concurrent appends from interleaving.
   acquire_lock "$project_dir" "summary" || {
     log_msg "$project_dir" "WARNING" \
       "Could not acquire summary lock for task ${task_number}, writing anyway"
@@ -129,7 +129,7 @@ _append_summary() {
 
 # --- Diff Fetching ---
 
-# Fetch the diff for a merged task from GitHub via gh CLI.
+# Use the gh CLI to fetch a merged task's diff from GitHub.
 _fetch_task_diff() {
   local project_dir="${1:-.}"
   local pr_number="$2"
@@ -148,9 +148,9 @@ _fetch_task_diff() {
 
 # --- Summary Generation ---
 
-# Generate a task summary via Claude and append it to completed-summary.md.
-# Failures do not block the pipeline: each one appends a fallback summary, and
-# the function always returns CONTEXT_OK.
+# Use Claude to generate a task summary and append it to completed-summary.md.
+# On failure, append a fallback summary so the pipeline can continue.
+# The function always returns CONTEXT_OK.
 generate_task_summary() {
   local project_dir="${1:-.}"
   local task_number="$2"
@@ -184,7 +184,7 @@ generate_task_summary() {
       "Diff truncated from ${diff_bytes} to ${max_diff_bytes} bytes for summary"
   fi
 
-  # Build prompt and call Claude via shared helper.
+  # Build the prompt and call Claude through the shared helper.
   local prompt
   prompt="$(build_summary_prompt "$task_number" "$task_title" "$diff_content")"
 
@@ -203,7 +203,7 @@ generate_task_summary() {
     return "$CONTEXT_OK"
   fi
 
-  # Enforce per-entry max lines (separate from the read-time limit).
+  # Limit the lines per entry separately from the limit on lines read.
   local line_count
   line_count="$(wc -l <<< "$summary_text" | tr -d ' ')"
   if [[ "$line_count" -gt "$max_entry_lines" ]]; then
@@ -230,8 +230,8 @@ Completed (summary unavailable)."
 
 # --- Background Wrapper ---
 
-# Generate a task summary in the background (non-blocking).
-# Callers should invoke directly (not in $()) and use $! to capture PID:
+# Generate a task summary in the background without blocking the caller.
+# Call the function directly outside $() and use $! to capture the PID.
 #   generate_task_summary_bg "$dir" 5 42 "title"
 #   local bg_pid=$!
 generate_task_summary_bg() {
