@@ -20,7 +20,7 @@ CLASSES = ("checked-out", "open-pr", "merged", "superseded", "active")
 
 @dataclass(frozen=True)
 class Branch:
-    """Facts about one local branch that decide its class."""
+    """Facts used to classify one local branch."""
 
     name: str
     is_merged: bool
@@ -30,7 +30,7 @@ class Branch:
 
 
 def classify(branches: list[Branch]) -> dict[str, list[Branch]]:
-    """Put each branch (main excluded) into exactly one class."""
+    """Assign each branch except main to exactly one class."""
     groups: dict[str, list[Branch]] = {name: [] for name in CLASSES}
     for branch in branches:
         if branch.name == "main":
@@ -55,7 +55,7 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def worktree_branches(repo: Path) -> dict[str, str]:
-    """Map branch name -> worktree path from `git worktree list --porcelain`."""
+    """Map branch names to worktree paths from `git worktree list --porcelain`."""
     mapping: dict[str, str] = {}
     path = ""
     for line in _git(repo, "worktree", "list", "--porcelain").splitlines():
@@ -67,7 +67,7 @@ def worktree_branches(repo: Path) -> dict[str, str]:
 
 
 def open_pr_branches(repo: Path) -> set[str] | None:
-    """Head branches of open PRs, or None when gh is unavailable."""
+    """Return the head branches of open PRs. Return None if gh is unavailable."""
     try:
         result = subprocess.run(
             [
@@ -94,7 +94,7 @@ def open_pr_branches(repo: Path) -> set[str] | None:
 
 
 def gather(repo: Path) -> list[Branch]:
-    """Collect every local branch with the facts classify() needs."""
+    """Collect the facts classify() needs for each local branch."""
     merged = set(
         _git(
             repo, "branch", "--merged", "origin/main", "--format=%(refname:short)"
@@ -136,7 +136,7 @@ def report(groups: dict[str, list[Branch]]) -> None:
 
 
 def delete_safe(repo: Path, groups: dict[str, list[Branch]]) -> int:
-    """Delete the merged class with `git branch -d`; return the count removed."""
+    """Delete branches in the merged class with `git branch -d`. Return the number deleted."""
     count = 0
     for branch in groups["merged"]:
         subprocess.run(["git", "branch", "-d", branch.name], cwd=repo, check=True)

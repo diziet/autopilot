@@ -75,7 +75,7 @@ def _track(root: Path) -> None:
 
 
 class CheckDocRefsTest(TempDirTestCase):
-    """A git repo with a Makefile, a Typer console script, scripts and clean docs."""
+    """A Git repo with a Makefile, a Typer console script, scripts and docs with valid references."""
 
     def setUp(self) -> None:
         """Build the fixture repo under the isolated git environment."""

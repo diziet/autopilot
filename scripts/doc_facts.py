@@ -42,7 +42,7 @@ UNSAFE_VALUE = re.compile(r"\n|<!--|-->")
 
 @dataclass(frozen=True)
 class Marker:
-    """One live marker: its doc, 1-based line, span in the text and fact name."""
+    """A live marker with its doc, 1-based line number, span in the text and fact name."""
 
     doc: str
     line: int
@@ -53,7 +53,7 @@ class Marker:
 
 
 def marked_docs(root: Path) -> list[str]:
-    """Return tracked .md files that contain a fact marker, via one `git grep`."""
+    """Use one `git grep` call to find tracked .md files that contain a fact marker."""
     result = subprocess.run(
         ["git", "grep", "-l", "-z", "-F", PROBE, "--", "*.md"],
         cwd=root,
@@ -90,7 +90,7 @@ def find_markers(doc: str, text: str) -> tuple[list[Marker], list[str]]:
 def compute_values(
     root: Path, registry: dict[str, Fact], names: set[str]
 ) -> dict[str, str]:
-    """Compute each named fact once; FactError names the fact that failed."""
+    """Compute each named fact once. If a computation fails, FactError names the fact."""
     values: dict[str, str] = {}
     for name in sorted(names):
         try:
@@ -120,7 +120,7 @@ def render(text: str, markers: list[Marker], values: dict[str, str]) -> str:
 
 
 def registry_problems(registry: dict[str, Fact], markers: list[Marker]) -> list[str]:
-    """Report markers naming unregistered facts and registered facts nobody uses."""
+    """Report markers that name unregistered facts and registered facts that have no marker."""
     used = {marker.name for marker in markers}
     known = ", ".join(sorted(registry))
     problems = [
@@ -137,7 +137,7 @@ def registry_problems(registry: dict[str, Fact], markers: list[Marker]) -> list[
 
 
 def run(root: Path, registry: dict[str, Fact], mode: str) -> int:
-    """Check or rewrite every marked doc; return the exit code."""
+    """Check or rewrite every marked doc and return the exit code."""
     texts = {doc: (root / doc).read_text(encoding="utf-8") for doc in marked_docs(root)}
     markers: dict[str, list[Marker]] = {}
     problems: list[str] = []

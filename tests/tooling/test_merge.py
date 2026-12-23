@@ -28,7 +28,7 @@ esac
 
 
 class MergeTestCase(GitRepoTestCase):
-    """PR-shaped fixture: feat/x pushed to origin, gh stubbed, gate stubbed to pass."""
+    """The PR fixture pushes feat/x to origin, stubs gh and sets the gate stub to pass."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -73,7 +73,7 @@ class MergeTestCase(GitRepoTestCase):
         self.view_json.write_text(json.dumps(data))
 
     def run_merge(self, *args: str, root: Path | None = None) -> tuple[int, str, str]:
-        """Run merge.main for PR 7; return (exit code, stdout, stderr)."""
+        """Run merge.main for PR 7 and return (exit code, stdout, stderr)."""
         argv = ["--pr", "7", "--root", str(root or self.repo.clone), *args]
         code, out, err = self.capture(merge.main, argv)
         return int(code), out, err
@@ -86,7 +86,7 @@ class MergeTestCase(GitRepoTestCase):
 
 
 class MergeRefusalTest(MergeTestCase):
-    """Every guard refuses closed and names its reason."""
+    """Every guard fails closed and reports why it refused the merge."""
 
     def test_refuses_dirty_tree(self) -> None:
         (self.repo.clone / "untracked.txt").write_text("x\n")
@@ -192,7 +192,7 @@ class MergeFlowTest(MergeTestCase):
     """The happy path: gate, verify, merge commit, cleanup."""
 
     def test_base_is_resolved_after_the_lock_is_acquired(self) -> None:
-        """A merge that landed while this run queued is gated against, not refused."""
+        """If another merge updates the base while this run waits for the lock, the gate uses the updated base and the run proceeds."""
         moved = []
         repo = self.repo
 
@@ -210,7 +210,7 @@ class MergeFlowTest(MergeTestCase):
         self.assertTrue(self.merge_log.exists())
 
     def test_stale_gh_head_uses_fetched_branch_tip(self) -> None:
-        """gh lags behind a push: the stale head conflicts, the real tip resolves it."""
+        """After a push, gh reports a stale head that conflicts. The fetched branch tip resolves the conflict."""
         self.repo.git("switch", "-q", "feat/x")
         stale_sha = self.repo.commit_file("README.md", "# feature\n", "feature readme")
         self.repo.git("push", "-q", "origin", "feat/x")
@@ -306,7 +306,7 @@ class MergeFlowTest(MergeTestCase):
 
 
 class MergeHelpersTest(unittest.TestCase):
-    """Pure helpers: the docs-only rule, the owner parser, the gate command list."""
+    """Test the pure helpers for the docs-only rule, owner parsing and the gate command list."""
 
     def test_is_docs_only(self) -> None:
         cases = [

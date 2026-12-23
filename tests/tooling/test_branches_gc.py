@@ -1,4 +1,4 @@
-"""scripts/branches_gc.py: classification and the delete-only-merged rule."""
+"""Test how scripts/branches_gc.py classifies branches and deletes only merged branches."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ class ClassifyTest(unittest.TestCase):
 
 
 class GatherTest(GitRepoTestCase):
-    """gather() reads real git state; --delete removes only merged branches."""
+    """gather() reads the actual Git state. --delete removes only merged branches."""
 
     def _fake_gh(self, open_branches: list[str]) -> None:
         listing = ",".join(f'{{"headRefName":"{b}"}}' for b in open_branches)

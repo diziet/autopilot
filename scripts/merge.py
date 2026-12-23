@@ -39,7 +39,7 @@ from merge_gate import (
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GATE_CMD_ENV = "AUTOPILOT_REPO_MERGE_GATE_CMD"
-# Subprocess output bypasses our buffer; flush so status lines stay in order.
+# Flush each status line to preserve output order because subprocesses bypass our buffer.
 say = partial(print, flush=True)
 
 
@@ -52,7 +52,7 @@ def default_gate_commands(tree: Path, docs_only: bool) -> list[list[str]]:
 
 
 def run_preview_gate(tree: Path, docs_only: bool, gate_cmd: str | None) -> None:
-    """Run the gate in the preview tree; raise MergeRefusalError when a stage fails."""
+    """Run the gate in the preview tree. Raise MergeRefusalError if a stage fails."""
     commands = (
         [shlex.split(gate_cmd)] if gate_cmd else default_gate_commands(tree, docs_only)
     )
@@ -65,7 +65,7 @@ def run_preview_gate(tree: Path, docs_only: bool, gate_cmd: str | None) -> None:
 
 
 def resolve_head(repo: Path, pr: PullRequest) -> PullRequest:
-    """Prefer the fetched origin/<branch> tip; gh's headRefOid lags after a push."""
+    """Prefer the fetched origin/<branch> tip because gh's headRefOid can be stale after a push."""
     # TODO: a fork PR whose branch name also exists on origin resolves to the wrong tip.
     # Only branches pushed to origin are supported.
     remote_sha = remote_branch_sha(repo, pr.head_ref)
@@ -79,7 +79,7 @@ def resolve_head(repo: Path, pr: PullRequest) -> PullRequest:
 
 
 def verify_parents_unchanged(repo: Path, pr: PullRequest, base_sha: str) -> None:
-    """Re-fetch and require origin/main and origin/<branch> to be at the commits the gate tested."""
+    """Fetch again and verify that origin/main and origin/<branch> still point to the commits the gate tested."""
     run(["git", "fetch", "-q", "origin"], repo)
     if git(repo, "rev-parse", "origin/main") != base_sha:
         raise MergeRefusalError("origin/main moved during the gate; rerun make merge")
@@ -91,7 +91,7 @@ def verify_parents_unchanged(repo: Path, pr: PullRequest, base_sha: str) -> None
 
 
 def cleanup_merged_worktree(repo: Path, head_ref: str, head_sha: str) -> None:
-    """Remove the invoking worktree and branch when it is the merged one; fails open."""
+    """Remove the invoking worktree and its branch if that branch was merged. Cleanup fails open."""
     branch = run(
         ["git", "symbolic-ref", "--quiet", "--short", "HEAD"], repo, check=False
     ).stdout.strip()
@@ -116,8 +116,8 @@ def cleanup_merged_worktree(repo: Path, head_ref: str, head_sha: str) -> None:
             f"{removed.stderr.strip()}"
         )
         return
-    # `git branch -d`, never -D: git keeps a branch that gained unmerged commits or was
-    # checked out elsewhere after the worktree was removed. A failure here does not undo the merge.
+    # Use `git branch -d`, never -D. Git refuses deletion if the branch gained unmerged commits or
+    # was checked out elsewhere after worktree removal. A failure here does not undo the merge.
     deleted = run(["git", "branch", "-d", head_ref], primary, check=False)
     if deleted.returncode:
         say(
@@ -133,11 +133,11 @@ def cleanup_merged_worktree(repo: Path, head_ref: str, head_sha: str) -> None:
 def merge_pull_request(
     repo: Path, number: int, keep: bool, dry_run: bool, gate_cmd: str | None
 ) -> None:
-    """Run every merge step; raise MergeRefusalError when a guard refuses."""
+    """Run every merge step. Raise MergeRefusalError if a guard blocks the merge."""
     refuse_dirty_tree(repo)
     refuse_divergent_main(repo)
-    # Resolve both parents only once the lock is held: a merge that lands while
-    # this run queues would otherwise invalidate the base before the gate starts.
+    # Resolve both parents after acquiring the lock. Another merge could change the base
+    # while this run waits for the lock, before the gate starts.
     with gate_lock():
         run(["git", "fetch", "-q", "origin"], repo)
         pr = resolve_head(repo, fetch_pull_request(number, repo))

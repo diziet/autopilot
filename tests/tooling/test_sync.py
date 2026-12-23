@@ -1,4 +1,4 @@
-"""scripts/sync.sh: fast-forward the current branch; refuse a divergent local main."""
+"""scripts/sync.sh fast-forwards the current branch. It refuses to sync if local main has diverged."""
 
 from __future__ import annotations
 

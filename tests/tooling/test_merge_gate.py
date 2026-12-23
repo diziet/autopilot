@@ -1,4 +1,4 @@
-"""scripts/merge_gate: the preview worktree, and the refusal message on a failed git merge."""
+"""Test the preview worktree and the refusal message scripts/merge_gate reports when git merge fails."""
 
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ UNKNOWN_SHA = "0" * 40
 
 
 class PreviewMergeTest(GitRepoTestCase):
-    """The preview tree and its branch are removed on exit; a failed preview merge names the
-    conflicting files or relays git's message."""
+    """The preview worktree and its branch are removed on exit. If the preview merge fails,
+    the error names the conflicting files or reports Git's message."""
 
     def _conflicting_branch(self) -> tuple[str, str]:
         """Return (base_sha, head_sha) where both sides rewrite README.md."""

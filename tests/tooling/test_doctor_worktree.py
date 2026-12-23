@@ -1,4 +1,4 @@
-"""scripts/doctor.sh and scripts/worktree.sh, run inside a fixture clone."""
+"""Run scripts/doctor.sh and scripts/worktree.sh inside a fixture clone."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from gitfixture import GitRepoTestCase
 
 
 class DoctorTest(GitRepoTestCase):
-    """doctor fails closed and names each missing tool; it never installs anything."""
+    """doctor fails closed and names each missing tool. It never installs anything."""
 
     def _doctor(self, dev_tools: str | None) -> subprocess.CompletedProcess[str]:
         env = dict(self.repo.env)
@@ -50,7 +50,7 @@ class DoctorTest(GitRepoTestCase):
 
 
 class WorktreeTest(GitRepoTestCase):
-    """make worktree creates <outer>/<type>/<name> from origin/main and refuses bad names."""
+    """make worktree creates <outer>/<type>/<name> from origin/main and rejects invalid branch names."""
 
     def _worktree(self, branch: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

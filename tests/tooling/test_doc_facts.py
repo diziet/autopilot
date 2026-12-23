@@ -1,7 +1,7 @@
-"""scripts/doc_facts.py and its readers: a stale fact fails, regeneration fixes it.
+"""Test scripts/doc_facts.py and its readers. A stale fact fails the check until regeneration updates it.
 
-A unittest port of tests/tooling/test_doc_facts.py in llm-reliability-benchmark, where the
-check comes from. The test names, fixture repo and assertions are the same.
+The check comes from llm-reliability-benchmark. This unittest port of its
+tests/tooling/test_doc_facts.py uses the same test names, fixture repo and assertions.
 """
 
 from __future__ import annotations

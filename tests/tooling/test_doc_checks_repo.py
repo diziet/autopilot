@@ -1,8 +1,8 @@
-"""This repo's doc checks: the refs scan reaches known references, each fact computes.
+"""Verify that the scanner checks known references in this repo and that each fact can be computed.
 
 The engine tests (test_check_doc_refs.py, test_doc_facts.py, test_doc_common.py) are unittest
-ports of the llm-reliability-benchmark tests. This file names references and facts that exist
-only here, so a broken scanner or registry cannot pass by checking nothing.
+ports of the llm-reliability-benchmark tests. This file names references and facts unique to
+this repo so the tests fail if the scanner or registry checks nothing.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ FACT_SHAPES = {
 
 
 class DocChecksRepoTest(unittest.TestCase):
-    """The doc checks against this repo's own docs, scripts and registry."""
+    """Run the doc checks against this repo's docs, scripts and registry."""
 
     def test_refs_scan_checks_a_named_minimum_set_of_references(self) -> None:
         """Entries are names a rewording keeps: make targets, directories, config files.
