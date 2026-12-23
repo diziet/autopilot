@@ -65,11 +65,11 @@ KNOWN_TOOLING_MODULES: frozenset[str] = frozenset(
         "test_merge",
     }
 )
-# Scripts a person runs by hand; no target, hook or script calls them.
+# Operators run these scripts by hand. No target, hook or script calls them.
 OPERATOR_SCRIPTS: frozenset[str] = frozenset({"remove-crontab-entries.sh"})
-# Targets that are the roots of the wiring and therefore need no caller.
+# These targets are entry points, so they need no caller.
 WIRING_ROOTS = frozenset({"gate"})
-# Prints one "<module> <test id>" line per collected test; exits 1 on an import error.
+# Print one "<module> <test id>" line per collected test. Exit 1 on an import error.
 LIST_TOOLING_TESTS = """
 import sys, unittest
 def walk(suite):
@@ -109,7 +109,7 @@ def check_bats_files(root: Path, known: frozenset[str] = KNOWN_BATS_FILES) -> li
 
 
 def collected_tooling_modules(root: Path, python: str) -> set[str]:
-    """Return the tests/tooling modules unittest collects; raise RuntimeError on import errors."""
+    """Return the tests/tooling modules unittest collects. Raise RuntimeError if an import fails."""
     tests_dir = root / TOOLING_TESTS
     if not tests_dir.is_dir():
         return set()
@@ -155,7 +155,7 @@ def _is_imported_by(module: str, collected: set[str], files: dict[str, Path]) ->
 def check_tooling_tests(
     root: Path, python: str, known: frozenset[str] = KNOWN_TOOLING_MODULES
 ) -> list[str]:
-    """(b) Every tooling module with tests is collected; the known set is collected."""
+    """(b) Check that unittest collects every tooling module with tests and every known module."""
     try:
         collected = collected_tooling_modules(root, python)
     except RuntimeError as error:
@@ -251,13 +251,13 @@ def make_calls(recipe: str) -> set[str]:
 
 
 def gate_stages(gate_text: str) -> list[str] | None:
-    """Return the full stage list from gate.sh, or None without an unindented `stages=` line."""
+    """Return the full stage list from gate.sh. Return None if no unindented `stages=` line exists."""
     match = STAGES_PATTERN.search(gate_text)
     return match.group(1).split() if match else None
 
 
 def check_blocking_targets_wired(root: Path) -> list[str]:
-    """(d) `gate` runs gate.sh; every Blocking-gate target is a stage or called from one."""
+    """(d) Check that `gate` runs gate.sh and each Blocking-gate target is a stage or runs from one."""
     makefile = root / "Makefile"
     if not makefile.is_file():
         return ["Makefile missing"]
