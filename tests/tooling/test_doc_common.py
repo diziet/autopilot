@@ -1,7 +1,7 @@
-"""scripts/doc_common.py: code spans, code regions, doc listing and Makefile rules.
+"""Test code spans, code regions, doc listing and Makefile rules in scripts/doc_common.py.
 
-A unittest port of tests/tooling/test_doc_common.py in llm-reliability-benchmark, where the
-check comes from. The test names, inputs and assertions are the same.
+The check comes from llm-reliability-benchmark. This unittest port of its
+tests/tooling/test_doc_common.py uses the same test names, inputs and assertions.
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ class CodeSpanTest(unittest.TestCase):
 
 
 class DocListingAndMakefileTest(TempDirTestCase):
-    """Tracked-doc listing in a throwaway repo, and Makefile rule parsing."""
+    """Test how the code lists tracked docs in a temporary repo and parses Makefile rules."""
 
     def test_list_docs_skips_untracked_excluded_and_symlinked_docs(self) -> None:
         os.environ.clear()

@@ -37,10 +37,10 @@ def doc_gate_sh(docs_only: str = DOC_STAGES) -> str:
 
 
 class WiringTestCase(TempDirTestCase):
-    """A repo shaped like autopilot: Makefile, scripts, one bats file, one tooling test."""
+    """The fixture follows autopilot's layout with a Makefile, scripts, one bats file and one tooling test."""
 
     def setUp(self) -> None:
-        """Build the mini repo in the test's temp dir."""
+        """Create the fixture repo in the test's temporary directory."""
         super().setUp()
         root = self.tmp_path
         (root / "Makefile").write_text(MAKEFILE)
@@ -69,7 +69,7 @@ class WiringTestCase(TempDirTestCase):
 
 
 class BatsFilesTest(WiringTestCase):
-    """(a) bats tests outside tests/*.bats never run, and the known set must exist."""
+    """(a) The gate never runs bats tests outside tests/*.bats. All known bats files must exist."""
 
     def test_clean_fixture_has_no_bats_problems(self) -> None:
         self.assertEqual(self.bats_problems(), [])
@@ -97,7 +97,7 @@ class BatsFilesTest(WiringTestCase):
 
 
 class ToolingTestsTest(WiringTestCase):
-    """(b) Every tooling test module is collected by unittest."""
+    """(b) unittest collects every tooling test module."""
 
     def test_clean_fixture_has_no_tooling_problems(self) -> None:
         self.assertEqual(self.tooling_problems(), [])
@@ -140,7 +140,7 @@ class ToolingTestsTest(WiringTestCase):
 
 
 class ScriptsReferencedTest(WiringTestCase):
-    """(c) No orphan scripts; operator-script exemptions must still match a file."""
+    """(c) Every nonexempt script must have a reference. Each operator-script exemption must match a file."""
 
     def test_orphan_script_fails_by_name_then_passes_when_referenced(self) -> None:
         (self.root / "scripts" / "orphan.py").write_text("print('x')\n")
@@ -175,7 +175,7 @@ class ScriptsReferencedTest(WiringTestCase):
 
 
 class BlockingTargetsTest(WiringTestCase):
-    """(d) Every Blocking-gate target is a gate.sh stage or called by a stage's recipe."""
+    """(d) Each Blocking-gate target must be a gate.sh stage or a target that a stage's recipe calls."""
 
     def test_targets_reached_through_a_recipe_count_as_wired(self) -> None:
         self.assertEqual(wiring.check_blocking_targets_wired(self.root), [])
@@ -265,7 +265,7 @@ class DocStagesTest(WiringTestCase):
         self.assertEqual(wiring.check_doc_stages_wired(self.root), [])
 
     def test_doc_stage_missing_from_docs_only_list_fails_by_name_then_passes(self) -> None:
-        """The 2026-09-24 incident: docs-only PRs skipped test_doc_checks_repo."""
+        """On 2026-09-24, the gate skipped test_doc_checks_repo for docs-only PRs."""
         self.add_doc_stages(docs_only="doc-facts-check doc-refs-check")
         self.assertEqual(
             wiring.check_doc_stages_wired(self.root),
