@@ -472,7 +472,7 @@ _check_scheduler_linux() {
   local crontab_output
   crontab_output="$(crontab -l 2>/dev/null || true)"
 
-  if [[ -n "$crontab_output" ]] && echo "$crontab_output" | grep -qF "$_PROJECT_DIR"; then
+  if [[ "$crontab_output" == *"$_PROJECT_DIR"* ]]; then
     _pass "Scheduler active — crontab entries reference this project"
   else
     _fail "No scheduler found — add crontab entries for autopilot-dispatch and autopilot-review referencing ${_PROJECT_DIR}"
